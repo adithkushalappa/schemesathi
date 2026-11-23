@@ -1,0 +1,7 @@
+# Everything for local dev: runtime + tests/lint + evaluation.
+# First: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+-r backend/requirements.txt
+pytest==8.4.1
+ruff==0.12.5
+ragas==0.4.4
+langchain-google-genai==4.5.2

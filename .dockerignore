@@ -1,0 +1,14 @@
+.venv
+.git
+frontend
+**/__pycache__
+**/.pytest_cache
+.ruff_cache
+data/raw
+data/qdrant
+data/llm_cache
+data/ragas_cache
+data/*.log
+data/bm25_naive
+data/chunks_naive.jsonl
+backend/eval/results

@@ -1,0 +1,637 @@
+{
+ "timestamp": "2026-11-23T01-52-08",
+ "question_set": "questions_draft.jsonl",
+ "reviewed": 0,
+ "n_questions": 8,
+ "n_answerable": 8,
+ "n_unanswerable": 0,
+ "n_docs": 299,
+ "n_chunks": 2151,
+ "settings": {
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "rerank_model": "BAAI/bge-reranker-base",
+  "rrf_k": 60,
+  "rerank_candidates": 30
+ },
+ "retrieval": [
+  {
+   "config": "dense",
+   "variant": "structure",
+   "n_answerable": 8,
+   "recall@5": 0.75,
+   "recall@10": 0.875,
+   "mrr": 0.6146,
+   "by_type": {
+    "factual": {
+     "n": 8,
+     "recall@5": 0.75,
+     "mrr": 0.6146
+    }
+   },
+   "latency_ms": {
+    "retrieval": {
+     "p50": 25.2,
+     "p95": 2734.3
+    }
+   },
+   "per_question": [
+    {
+     "id": "q000",
+     "type": "factual",
+     "top_score": 0.8423991653527672,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q001",
+     "type": "factual",
+     "top_score": 0.7753474841333696,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q002",
+     "type": "factual",
+     "top_score": 0.8003815736494273,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q003",
+     "type": "factual",
+     "top_score": 0.8028662747125199,
+     "r5": 0.0,
+     "r10": 0.0,
+     "rr": 0.0
+    },
+    {
+     "id": "q004",
+     "type": "factual",
+     "top_score": 0.803779719433443,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q005",
+     "type": "factual",
+     "top_score": 0.8330808868913748,
+     "r5": 0.0,
+     "r10": 1.0,
+     "rr": 0.16666666666666666
+    },
+    {
+     "id": "q006",
+     "type": "factual",
+     "top_score": 0.7924519816884661,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.25
+    },
+    {
+     "id": "q007",
+     "type": "factual",
+     "top_score": 0.7903698633389249,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    }
+   ]
+  },
+  {
+   "config": "bm25",
+   "variant": "structure",
+   "n_answerable": 8,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.6771,
+   "by_type": {
+    "factual": {
+     "n": 8,
+     "recall@5": 1.0,
+     "mrr": 0.6771
+    }
+   },
+   "latency_ms": {
+    "retrieval": {
+     "p50": 0.3,
+     "p95": 3.2
+    }
+   },
+   "per_question": [
+    {
+     "id": "q000",
+     "type": "factual",
+     "top_score": 16.402324676513672,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q001",
+     "type": "factual",
+     "top_score": 22.958576202392578,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q002",
+     "type": "factual",
+     "top_score": 21.889202117919922,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q003",
+     "type": "factual",
+     "top_score": 17.394323348999023,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.3333333333333333
+    },
+    {
+     "id": "q004",
+     "type": "factual",
+     "top_score": 16.21430015563965,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q005",
+     "type": "factual",
+     "top_score": 16.83397102355957,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.3333333333333333
+    },
+    {
+     "id": "q006",
+     "type": "factual",
+     "top_score": 15.126203536987305,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.25
+    },
+    {
+     "id": "q007",
+     "type": "factual",
+     "top_score": 26.946420669555664,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    }
+   ]
+  },
+  {
+   "config": "hybrid",
+   "variant": "structure",
+   "n_answerable": 8,
+   "recall@5": 0.875,
+   "recall@10": 0.875,
+   "mrr": 0.6354,
+   "by_type": {
+    "factual": {
+     "n": 8,
+     "recall@5": 0.875,
+     "mrr": 0.6354
+    }
+   },
+   "latency_ms": {
+    "retrieval": {
+     "p50": 25.6,
+     "p95": 38.2
+    }
+   },
+   "per_question": [
+    {
+     "id": "q000",
+     "type": "factual",
+     "top_score": 0.03278688524590164,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q001",
+     "type": "factual",
+     "top_score": 0.03278688524590164,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q002",
+     "type": "factual",
+     "top_score": 0.03278688524590164,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q003",
+     "type": "factual",
+     "top_score": 0.032266458495966696,
+     "r5": 0.0,
+     "r10": 0.0,
+     "rr": 0.0
+    },
+    {
+     "id": "q004",
+     "type": "factual",
+     "top_score": 0.03278688524590164,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q005",
+     "type": "factual",
+     "top_score": 0.03278688524590164,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    },
+    {
+     "id": "q006",
+     "type": "factual",
+     "top_score": 0.03252247488101534,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.25
+    },
+    {
+     "id": "q007",
+     "type": "factual",
+     "top_score": 0.032266458495966696,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.3333333333333333
+    }
+   ]
+  },
+  {
+   "config": "hybrid+rerank",
+   "variant": "structure",
+   "n_answerable": 8,
+   "recall@5": 0.625,
+   "recall@10": 0.875,
+   "mrr": 0.5333,
+   "by_type": {
+    "factual": {
+     "n": 8,
+     "recall@5": 0.625,
+     "mrr": 0.5333
+    }
+   },
+   "latency_ms": {
+    "retrieval": {
+     "p50": 27.9,
+     "p95": 32.1
+    },
+    "rerank": {
+     "p50": 6793.4,
+     "p95": 11219.9
+    }
+   },
+   "per_question": [
+    {
+     "id": "q000",
+     "type": "factual",
+     "top_score": 0.9997345805168152,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q001",
+     "type": "factual",
+     "top_score": 0.9991068243980408,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    },
+    {
+     "id": "q002",
+     "type": "factual",
+     "top_score": 0.989045262336731,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q003",
+     "type": "factual",
+     "top_score": 0.9994844198226929,
+     "r5": 0.0,
+     "r10": 0.0,
+     "rr": 0.0
+    },
+    {
+     "id": "q004",
+     "type": "factual",
+     "top_score": 0.9938058853149414,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q005",
+     "type": "factual",
+     "top_score": 0.9996422529220581,
+     "r5": 0.0,
+     "r10": 1.0,
+     "rr": 0.1
+    },
+    {
+     "id": "q006",
+     "type": "factual",
+     "top_score": 0.9912039041519165,
+     "r5": 0.0,
+     "r10": 1.0,
+     "rr": 0.16666666666666666
+    },
+    {
+     "id": "q007",
+     "type": "factual",
+     "top_score": 0.9961846470832825,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    }
+   ]
+  },
+  {
+   "config": "bm25",
+   "variant": "naive",
+   "n_answerable": 8,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.75,
+   "by_type": {
+    "factual": {
+     "n": 8,
+     "recall@5": 1.0,
+     "mrr": 0.75
+    }
+   },
+   "latency_ms": {
+    "retrieval": {
+     "p50": 0.8,
+     "p95": 244.8
+    }
+   },
+   "per_question": [
+    {
+     "id": "q000",
+     "type": "factual",
+     "top_score": 14.490203857421875,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q001",
+     "type": "factual",
+     "top_score": 22.308462142944336,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q002",
+     "type": "factual",
+     "top_score": 21.764881134033203,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q003",
+     "type": "factual",
+     "top_score": 16.764745712280273,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    },
+    {
+     "id": "q004",
+     "type": "factual",
+     "top_score": 14.244961738586426,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 1.0
+    },
+    {
+     "id": "q005",
+     "type": "factual",
+     "top_score": 16.62666893005371,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    },
+    {
+     "id": "q006",
+     "type": "factual",
+     "top_score": 15.480396270751953,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    },
+    {
+     "id": "q007",
+     "type": "factual",
+     "top_score": 25.84331512451172,
+     "r5": 1.0,
+     "r10": 1.0,
+     "rr": 0.5
+    }
+   ]
+  }
+ ],
+ "generation": [
+  {
+   "config": "bm25",
+   "variant": "structure",
+   "model": "gemini-3.5-flash",
+   "relevance_threshold": 0.0,
+   "refusal_accuracy": null,
+   "false_refusal_rate": 0.0,
+   "invalid_citation_rate": 0.0,
+   "latency_ms": {
+    "retrieval": {
+     "p50": 3.6,
+     "p95": 5.6
+    },
+    "generation": {
+     "p50": 45574.5,
+     "p95": 50718.5
+    },
+    "total": {
+     "p50": 45578.1,
+     "p95": 50722.1
+    }
+   },
+   "cost_per_query_usd": 0.000917,
+   "answers": [
+    {
+     "id": "q000",
+     "found": true,
+     "answer": "For products or services not under the purview of SEBI, an Investment Adviser (IA) must make a disclosure to the client and obtain an appropriate declaration and undertaking stating that:\n\n* Such products/services and the services of the IA regarding them do not fall under the regulatory purview of SEBI [1][4].\n* No recourse is available to the client with SEBI for any grievances related to such products/services or the IA's services concerning them [1][4].\n\n**Timelines for Compliance:**\n* **New clients:** The disclosure, declaration, and undertaking must be made and obtained at the time of onboarding [1].\n* **Existing clients:** IAs must ensure compliance with these requirements latest by April 30, 2025 [1].",
+     "retrieved": [
+      "90632-s007",
+      "90632-s006",
+      "95549-s004",
+      "91963-s002",
+      "95549-s016"
+     ]
+    },
+    {
+     "id": "q001",
+     "found": true,
+     "answer": "When a claimant submits court-issued documents such as a Succession Certificate, Probate of Will, Letter of Administration, or Court Decree, the following requirements are waived:\n\n* The requirement to submit a Notarised indemnity bond [1][3][4].\n* The requirement to submit an Affidavit-cum-NOC from non-claimant legal heir(s) [1][2][3].",
+     "retrieved": [
+      "103030-s015",
+      "103030-s009",
+      "103030-s007",
+      "103030-s014",
+      "103030-s032"
+     ]
+    },
+    {
+     "id": "q002",
+     "found": true,
+     "answer": "The cooling off period for private listed Infrastructure Investment Trusts (InvITs) whose units are illiquid is **\u00b18 weeks** [1].",
+     "retrieved": [
+      "105539-s000",
+      "95943-s000",
+      "105539-s001",
+      "93145-s000",
+      "88472-s000"
+     ]
+    },
+    {
+     "id": "q003",
+     "found": true,
+     "answer": "The SEBI circular on the periodic reporting format for Research Analysts (RAs) and Proxy Advisers (PAs) is issued under the following statutory authority and regulations:\n\n* **Statutory Authority:** Section 11(1) of the Securities and Exchange Board of India Act, 1992, to protect the interests of investors in the securities market and to promote the development of, and to regulate, the securities market [3].\n* **Regulations:** Read with Regulation 14, Regulation 23(1), and Regulation 24(4) of Chapter III of the Securities and Exchange Board of India (Research Analysts) Regulations, 2014 (\"RA Regulations\") [1][3].",
+     "retrieved": [
+      "87974-s000",
+      "87974-s001",
+      "87974-s002",
+      "95549-s006",
+      "87974-s003"
+     ]
+    },
+    {
+     "id": "q004",
+     "found": true,
+     "answer": "Under the disclosure document format for Portfolio Managers, an individual meets the financial criteria for accreditation if they fulfill any one of the following [1]:\n\n* **Income criteria:** Annual income of at least two crore rupees [1].\n* **Net worth criteria:** Net worth of at least seven crore fifty lakh rupees, out of which not less than three crore seventy-five lakh rupees is in the form of financial assets [1].\n* **Combined Income and Net worth criteria:** Annual income of at least one crore rupees and a minimum net worth of five crore rupees, out of which not less than two crore fifty lakh rupees is in the form of financial assets [1].\n\nAdditionally, under the general reviewed framework for Accredited Investors, an individual can qualify based on a minimum securities market exposure of INR 5 crore [5].",
+     "retrieved": [
+      "96479-s004",
+      "105618-s001",
+      "96553-s001",
+      "105618-s004",
+      "105618-s002"
+     ]
+    },
+    {
+     "id": "q005",
+     "found": true,
+     "answer": "The SEBI circular regarding the implementation of eligibility criteria for derivatives on existing Non-Benchmark Indices was issued under the following legal provisions:\n\n* **Section 11(1) read with Section 11(2)(a)** of the Securities and Exchange Board of India (SEBI) Act, 1992 [3].\n* **Regulation 51** of the Securities Contracts (Regulation) (Stock Exchanges and Clearing Corporations) Regulations, 2018 [3].\n\nThese powers were exercised to protect the interests of investors in securities and to promote the development of, as well as to regulate, the securities market [3].",
+     "retrieved": [
+      "97564-s000",
+      "97564-s001",
+      "97564-s004",
+      "97564-s002",
+      "94293-s010"
+     ]
+    },
+    {
+     "id": "q006",
+     "found": true,
+     "answer": "The provisions regarding the enhanced Facility for Basic Services Demat Account (BSDA) come into force with effect from March 31, 2026 [4].",
+     "retrieved": [
+      "98667-s000",
+      "98667-s001",
+      "98667-s003",
+      "98667-s002",
+      "100511-s002"
+     ]
+    },
+    {
+     "id": "q007",
+     "found": true,
+     "answer": "In case of any under subscription of Zero Coupon Zero Principal Instruments, a Not for Profit Organization (NPO) must provide the following details in its fund raising document:\n\n* **Manner of raising balance capital:** Details on how the remaining capital will be raised if the minimum subscription achieved is 75% or 50%, as the case may be [2].\n* **Impact on social objectives:** The possible impact on achieving the social objective(s) if such under-subscribed capital is not arranged [2].\n\n*(Note: If the minimum subscription is not achieved, the funds must be refunded [2].)*",
+     "retrieved": [
+      "100935-s000",
+      "100935-s002",
+      "100935-s001",
+      "92767-s000",
+      "98463-s001"
+     ]
+    }
+   ]
+  }
+ ],
+ "threshold_sweep": [
+  {
+   "threshold": 0.0,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  },
+  {
+   "threshold": 0.005,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  },
+  {
+   "threshold": 0.01,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  },
+  {
+   "threshold": 0.02,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  },
+  {
+   "threshold": 0.05,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  },
+  {
+   "threshold": 0.1,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  },
+  {
+   "threshold": 0.2,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  },
+  {
+   "threshold": 0.3,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  },
+  {
+   "threshold": 0.5,
+   "unanswerable_gated": 0.0,
+   "answerable_kept": 1.0,
+   "balanced": 0.5
+  }
+ ]
+}
