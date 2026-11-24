@@ -5,6 +5,7 @@ import MosaicPromptTemplate, {
   type MosaicPlan,
 } from "./ui/mosaic-prompt-template";
 import evalData from "../data/eval.json";
+import { PENDING_KEY, type Pending } from "./Console";
 
 const CORPUS = { "Welfare schemes": "schemes", "SEBI rules": "sebi" } as const;
 const MODES = {
@@ -13,13 +14,11 @@ const MODES = {
   Dense: "dense",
 } as const;
 
-function chatUrl(q: string, platform: string, model: string) {
-  const p = new URLSearchParams({
-    q,
-    corpus: CORPUS[platform as keyof typeof CORPUS] ?? "schemes",
-    mode: MODES[model as keyof typeof MODES] ?? "hybrid+rerank",
-  });
-  return `/chat?${p}`;
+// Hand the question to /chat through sessionStorage (not the URL), so it runs exactly once.
+function handOff(p: Pending) {
+  try {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify(p));
+  } catch {}
 }
 
 // Real Recall@5 from the latest SEBI eval run, counted up like prices.
@@ -141,15 +140,19 @@ export default function Landing() {
         </>
       }
       footerNote="Answers from official documents. Not legal or financial advice."
-      onSubmit={({ prompt, platform, model }) =>
-        router.push(chatUrl(prompt, platform, model))
-      }
+      onSubmit={({ prompt, platform, model }) => {
+        handOff({
+          q: prompt,
+          corpus: CORPUS[platform as keyof typeof CORPUS] ?? "schemes",
+          mode: MODES[model as keyof typeof MODES] ?? "hybrid+rerank",
+        });
+        router.push("/chat");
+      }}
       onGetStarted={() => router.push("/chat")}
-      onPlanSelect={(plan) =>
-        router.push(
-          `/chat?mode=${MODES[plan.name as keyof typeof MODES] ?? "hybrid+rerank"}`,
-        )
-      }
+      onPlanSelect={(plan) => {
+        handOff({ mode: MODES[plan.name as keyof typeof MODES] ?? "hybrid+rerank" });
+        router.push("/chat");
+      }}
     />
   );
 }

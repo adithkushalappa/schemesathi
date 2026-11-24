@@ -433,7 +433,7 @@ void main(){
 /* Small pieces                                                        */
 /* ------------------------------------------------------------------ */
 
-function PixelText({ text, className, maxWidth }: { text: string; className?: string; maxWidth?: number }) {
+export function PixelText({ text, className, maxWidth }: { text: string; className?: string; maxWidth?: number }) {
   const lay = React.useMemo(() => layoutPixels(text), [text])
   const vw = lay.width + 1
   const vh = lay.height + 1
@@ -456,7 +456,7 @@ function PixelText({ text, className, maxWidth }: { text: string; className?: st
   )
 }
 
-function PixelIcon({ name, className }: { name: string; className?: string }) {
+export function PixelIcon({ name, className }: { name: string; className?: string }) {
   const rows = (ICONS[name] || ICONS.spark).split("/")
   const cells: number[][] = []
   rows.forEach((r, y) => {
