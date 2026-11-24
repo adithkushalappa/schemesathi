@@ -98,11 +98,18 @@ def _peek(it):
 
 
 class OpenRouterLLM:
-    """OpenAI-compatible chat completions via OpenRouter, using plain httpx."""
+    """OpenAI-compatible chat completions (OpenRouter by default), using plain httpx."""
 
     URL = "https://openrouter.ai/api/v1/chat/completions"
 
-    def __init__(self, api_key: str, model: str, temperature: float = 0.0) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        temperature: float = 0.0,
+        url: str | None = None,
+        extra: dict | None = None,
+    ) -> None:
         import httpx
 
         self.http = httpx.Client(
@@ -110,6 +117,8 @@ class OpenRouterLLM:
         )
         self.model = model
         self.temperature = temperature
+        self.URL = url or self.URL
+        self.extra = extra or {}
 
     def _body(self, system: str, prompt: str, stream: bool) -> dict:
         # "a,b,c" -> OpenRouter tries b, then c, when a is down or rate-limited
@@ -119,6 +128,7 @@ class OpenRouterLLM:
             **({"models": [primary, *alts]} if alts else {}),
             "temperature": self.temperature,
             "stream": stream,
+            **self.extra,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
@@ -170,6 +180,15 @@ class OpenRouterLLM:
             if d.get("choices") and (t := d["choices"][0].get("delta", {}).get("content")):
                 parts.append(t)
                 yield t
+
+
+def GroqLLM(api_key: str, model: str) -> OpenRouterLLM:
+    """Groq's OpenAI-compatible API: free tier, answers in ~2 s. gpt-oss models reason first,
+    so keep reasoning short and out of the answer text."""
+    extra = {"reasoning_effort": "low", "include_reasoning": False} if "gpt-oss" in model else {}
+    return OpenRouterLLM(
+        api_key, model, url="https://api.groq.com/openai/v1/chat/completions", extra=extra
+    )
 
 
 class FallbackLLM:

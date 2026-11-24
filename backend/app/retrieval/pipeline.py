@@ -83,7 +83,7 @@ def build_rag(
     """Wire the RAG pipeline from settings. Pass `llm` to override (tests).
     disk_cache=True memoises LLM calls on disk (eval reproducibility); the API instead
     caches whole answers in memory, and Cloud Run's disk is ephemeral anyway."""
-    from app.generation.llm import CachedLLM, FallbackLLM, GeminiLLM, OpenRouterLLM
+    from app.generation.llm import CachedLLM, FallbackLLM, GeminiLLM, GroqLLM, OpenRouterLLM
     from app.generation.prompts import PROMPTS
     from app.generation.rag import RAG, RAGConfig
 
@@ -98,6 +98,8 @@ def build_rag(
         llm = FallbackLLM(
             GeminiLLM(settings.gemini_api_key, settings.gemini_model, retries=1), backup
         )
+        if settings.groq_api_key:  # Groq -> Gemini -> Gemma -> OpenRouter
+            llm = FallbackLLM(GroqLLM(settings.groq_api_key, settings.groq_model), llm)
         if disk_cache:
             llm = CachedLLM(llm, settings.llm_cache_dir)
     cfg = RAGConfig(

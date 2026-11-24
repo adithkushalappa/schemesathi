@@ -29,6 +29,9 @@ class Settings(BaseSettings):
 
     # generation
     gemini_model: str = "gemini-3.5-flash-lite"
+    # optional, tried first when set: Groq's free tier is ~10x faster than Gemini on our prompts
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
     # tried when gemini_model fails (e.g. daily quota); Gemma has its own free quota
     gemini_fallback_model: str = "gemma-4-26b-a4b-it"
     openrouter_api_key: str = ""  # optional fallback when Gemini errors / hits quota
