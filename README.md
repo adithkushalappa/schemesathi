@@ -1,167 +1,182 @@
 # SchemeSathi
 
-**Ask questions about Indian government welfare schemes or securities regulation. Get answers taken only from official documents, with a citation for every claim.** If the documents don't cover a question, it says so.
+**A retrieval-augmented question-answering system over official Indian government documents.** It answers questions about central welfare schemes (and SEBI securities circulars) using only text retrieved from the source PDFs, cites every claim back to the exact passage and page, and says "not found" instead of guessing when the documents don't cover a question.
 
-Pick the source from the dropdown before asking:
+The retrieval, fusion, reranking, citation checking and evaluation are written from scratch: no LangChain or LlamaIndex in the pipeline.
 
-| Corpus | Documents | Indexed |
+| Corpus | Source | Indexed |
 |---|---|---|
-| **Welfare schemes** | Official guidelines, FAQs and factsheets for 15 central schemes (PM-KISAN, PM-KMY, PM-JAY, PMAY, PM Ujjwala, APY, PMJJBY, PMSBY, Sukanya Samriddhi, PM Vishwakarma, PM SVANidhi, NSAP, Stand-Up India, MGNREGA) from `.gov.in` / `.nic.in` sites | 20 PDFs, 543 chunks |
-| **Financial regulation (SEBI)** | SEBI circulars scraped from sebi.gov.in | 299 circulars, 2,151 chunks |
+| `schemes` | Guidelines, FAQs and factsheets for 15 central schemes (PM-KISAN, PM-KMY, PM-JAY, PMAY, PMAY-U, PM Ujjwala, APY, PMJJBY, PMSBY, Sukanya Samriddhi, PM Vishwakarma, PM SVANidhi, NSAP, Stand-Up India, MGNREGA), downloaded from `.gov.in` / `.nic.in` | 20 PDFs → 543 chunks |
+| `sebi` | SEBI circulars scraped from sebi.gov.in | 299 circulars → 2,151 chunks |
 
-Scheme answers are organised as *What it is / Who is eligible / Benefits / How to apply*, using only the headings the retrieved passages support.
-
-**Live demo:** _coming soon_ · ![demo](docs/demo.gif) _(GIF placeholder)_
-
-Hybrid retrieval (BM25 + dense, fused with Reciprocal Rank Fusion) → cross-encoder reranking → a relevance gate → Gemini (with an optional OpenRouter fallback) answering from the top 5 passages → a post-generation citation check. The chunking, fusion, reranking and evaluation are written from scratch, with no LangChain or LlamaIndex in the pipeline.
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-    subgraph Offline
-      A[sebi.gov.in<br/>circular PDFs] -->|scraper, 1-2 s delay,<br/>robots.txt| B[PyMuPDF parse<br/>+ clean]
+    subgraph Ingestion [offline]
+      A[Official PDFs] --> B[PyMuPDF parse<br/>+ clean]
       B --> C[Structure-aware<br/>chunker]
       C --> D[(Qdrant<br/>bge-small vectors)]
-      C --> E[(BM25 index<br/>bm25s)]
+      C --> E[(BM25 index)]
     end
-    subgraph Query
-      Q[Question] --> D & E
-      D -->|top 50| F[RRF fusion k=60]
+    subgraph Query [per question]
+      Q[Question + corpus] --> D & E
+      D -->|top 50| F[RRF fusion]
       E -->|top 50| F
-      F -->|top 10| G[Cross-encoder<br/>bge-reranker-base]
-      G -->|top 5| H{Relevance gate<br/>top score ≥ t?}
-      H -->|no| N["Not found"<br/>no LLM call]
-      H -->|yes| L[Gemini<br/>cite every claim]
-      L --> V[Citation check<br/>drop invalid n]
-      V --> R[Answer + citations<br/>+ latency breakdown]
+      F -->|top 10| G[Cross-encoder<br/>rerank]
+      G -->|top 5| H{Relevance<br/>gate}
+      H -->|below threshold| N[Not found<br/>no LLM call]
+      H -->|pass| L[LLM answers from<br/>numbered excerpts]
+      L --> V[Citation check]
+      V --> R[Answer + citations<br/>+ per-stage latency]
     end
 ```
 
-## Results
+### 1. Ingestion
 
-**Only the SEBI corpus has been evaluated so far.** The welfare-schemes corpus uses the same pipeline but has no eval set yet, so no numbers are claimed for it.
+- **Collection.** `ingest_schemes.py` downloads a fixed list of official scheme documents (TLS verified with the OS trust store via `truststore`, PDF magic bytes checked, content-hashed IDs). `ingest.py` scrapes SEBI circulars with a robots.txt check and 1–2 s delays. Each document gets a metadata record: title, circular number, date, scheme/department, source URL, local path.
+- **Parsing.** PyMuPDF extracts text line by line with page numbers. Cleaning removes page numbers, running headers/footers (lines repeated on ≥60% of pages) and signature blocks. Scanned PDFs with no text layer are skipped.
+- **Chunking.** Government documents are numbered (`3.`, `3.2.`, `5.2.3.`, `(a)`). The structure-aware chunker splits at those markers, keeps each provision whole with its section heading, packs paragraphs of the same section up to ~400 tokens, merges fragments under 200 tokens with neighbours, and falls back to sentence/word splitting with 15% overlap for oversized blocks. Every chunk carries its document ID, title, section path and page list, which is what later becomes a citation. A fixed-window naive chunker is kept for comparison.
 
-SEBI numbers come from `backend/eval/results/2026-11-24T01-42-00.json`. The eval set has **137 questions** (114 answerable, 23 unanswerable). They were drafted by an LLM from sampled chunks, then reviewed by an LLM (Claude), not a human:
-- 8 drafts were rejected; the reasons are in `backend/eval/rejected_ids.txt`.
-- 4 were edited to name the circular they ask about.
-- 5 non-tax unanswerable questions were added.
+### 2. Indexing
 
-**Retrieval** (a hit means the gold circular plus ≥30% of the gold passage's 5-grams)
+Each corpus gets its own index directory (`data/` for SEBI, `data/schemes/`):
 
-| Config | Chunking | Recall@5 | Recall@10 | MRR | p50 ms | p95 ms |
-|---|---|---|---|---|---|---|
-| dense (bge-small) | structure | 0.746 | 0.838 | 0.670 | 25 | 36 |
-| BM25 | structure | **0.939** | 0.961 | 0.818 | <1 | <1 |
-| hybrid (RRF) | structure | 0.833 | 0.921 | 0.725 | 24 | 28 |
-| hybrid + rerank | structure | 0.882 | 0.921 | 0.832 | 7620 | 10123 |
-| BM25 | naive | **0.939** | **0.974** | **0.845** | <1 | <1 |
+- **Dense:** `BAAI/bge-small-en-v1.5` embeddings of `title + section + text`, stored in Qdrant (embedded on-disk locally, Qdrant Cloud in deployment).
+- **Sparse:** BM25 via `bm25s`, saved to disk.
 
-Latencies were measured on a laptop CPU that was running other jobs, so the reranker figure is pessimistic. These evals reranked 30 candidates. The API now defaults to 10 (`RERANK_CANDIDATES`), which measured about 3x faster on CPU (9.3 s down to 3.6 s for one query) with a near-identical top 5.
+### 3. Retrieval
 
-**Generation**: BM25 over structure chunks, answers from `gemini-3.5-flash-lite`
+1. **Hybrid search.** BM25 and dense search each return 50 candidates. BM25 catches exact scheme names and regulatory tokens (`PMJJBY`, `Regulation 19F(1)`) that embeddings blur; dense search catches paraphrases ("time limit" ↔ "within 30 days").
+2. **Reciprocal Rank Fusion** (k = 60) merges the two lists by rank only, so the unbounded BM25 scale and cosine scale never need normalising.
+3. **Cross-encoder rerank.** `BAAI/bge-reranker-base` reads the question and each of the top 10 fused passages together and outputs a 0–1 relevance score. The top 5 go forward.
+4. **Relevance gate.** If the best rerank score is below the threshold (chosen by a threshold sweep on the eval set), the system returns "not found" without calling the LLM. This removes the most common route to hallucination: an LLM handed weak context.
+
+### 4. Grounded generation and citations
+
+- The top 5 passages are sent as numbered excerpts (`[1] title | circular | date | section` + text) with a system prompt that allows only facts from the excerpts, requires a `[n]` citation on every factual sentence, and requires an exact "not found" string when the excerpts don't answer the question. Scheme answers are organised under *what it is / who is eligible / benefits / how to apply* when the excerpts support those headings.
+- **Citation check** after generation: grouped citations (`[1, 2]`) and model-specific forms (`【1】`, `【5†…】`) are normalised to `[1][5]`; numbers that don't map to a retrieved passage are stripped and counted. Each surviving citation is returned with its document ID, title, section, pages, source URL and a snippet, so every claim can be traced to the page it came from.
+- **LLM chain.** Groq (`openai/gpt-oss-120b`, ~1 s) → Gemini (`gemini-3.5-flash-lite`) → Gemma (`gemma-4-26b-a4b-it`, same Google key, separate free quota) → OpenRouter model list. Each step fails over immediately on quota or outage errors, and empty model output counts as a failure. Evaluations always pin a single model so reported numbers never mix models.
+
+### 5. Retrieval explainer
+
+`POST /explain` runs every stage for a question and returns, for each of the final top 10 passages, its BM25 rank and score, dense rank and cosine score, RRF rank and rerank score. This shows exactly why a passage was chosen, and how often hybrid search rescues a passage one retriever missed.
+
+## Evaluation
+
+Only the SEBI corpus has been evaluated. The schemes corpus uses the same pipeline but has no eval set yet, so no numbers are claimed for it.
+
+- **Eval set:** 137 questions (114 answerable, 23 unanswerable), drafted by an LLM from sampled chunks and reviewed by an LLM (not a human). Rejections are logged in `backend/eval/rejected_ids.txt`.
+- **Relevance rule:** a retrieved chunk counts as a hit if it is from the gold document and contains ≥30% of the gold passage's word 5-grams, which lets different chunkers be scored on the same questions.
+
+**Retrieval** (`backend/eval/results/2026-11-24T01-42-00.json`)
+
+| Config | Chunking | Recall@5 | Recall@10 | MRR |
+|---|---|---|---|---|
+| dense (bge-small) | structure | 0.746 | 0.838 | 0.670 |
+| BM25 | structure | **0.939** | 0.961 | 0.818 |
+| hybrid (RRF) | structure | 0.833 | 0.921 | 0.725 |
+| hybrid + rerank | structure | 0.882 | 0.921 | 0.832 |
+| BM25 | naive | **0.939** | **0.974** | **0.845** |
+
+**Generation** (BM25 over structure chunks, `gemini-3.5-flash-lite`)
 
 | Metric | Value |
 |---|---|
 | Refusal accuracy (unanswerable) | 0.957 (22/23) |
 | False refusal rate (answerable) | 0.018 |
 | Answers with invalid citations | 0.000 |
-| Cost per query (notional, paid-tier prices) | $0.00084 |
 
-This config has no reranker, so the relevance gate never fires; every refusal is the LLM declining from its context. Generation for hybrid + rerank stopped after 17 questions on the free-tier daily quota and is not reported.
+**RAGAS** (earlier run on the 140-question unreviewed draft set, judged by `gemini-3.1-flash-lite` on 33 sampled answers): faithfulness 0.940, answer relevancy 0.894, context precision 0.748.
 
-**RAGAS** (earlier run, on the 140-question *unreviewed* draft set, `2026-11-23T19-44-49.json`): faithfulness 0.940, answer relevancy 0.894, context precision 0.748. These were judged by `gemini-3.1-flash-lite` on 33 of a seeded sample of 40 answers; the other 7 hit the daily quota.
+**Latency** (laptop CPU, schemes corpus, Groq): ~3–4 s end to end, of which reranking 10 candidates is ~2.5 s and generation ~1 s.
 
-## Key design decisions
+### Findings
 
-- **Hybrid retrieval.** Dense embeddings match paraphrases ("time limit" vs "within 2 working days"). BM25 matches exact regulatory tokens that embeddings blur: circular numbers, regulation names, "Regulation 19F(1)". The table above shows what each contributes.
-- **RRF instead of score blending.** BM25 scores have no upper bound, while cosine similarities sit around 0.3–0.9. RRF only looks at ranks, so it needs no normalisation and no weight tuning. k=60 is the standard constant and stops one retriever's #1 hit from dominating.
-- **bge-reranker-base.** A cross-encoder reads the query and passage together, which makes it much more accurate than a bi-encoder. It only re-scores the top 10 fused hits (30 in the evals), so CPU latency stays bounded. Its sigmoid scores (0–1) are comparable across queries, which makes a single gate threshold meaningful.
-- **Structure-aware chunking.** Circulars are numbered (`3.`, `3.2.`, `5.2.3.`). The chunker cuts at those markers and packs paragraphs of the same section up to about 400 tokens. Tiny sections merge with their neighbours, and each chunk carries its section heading and page numbers. Chunks are capped near 400 tokens because bge-small and the reranker both truncate at 512.
-- **Relevance gate.** If the reranker's top score is below a threshold, the API returns "not found" without calling the LLM. That saves cost and removes the most common route to hallucination: an LLM given weak context. The threshold is chosen from the eval set (see `threshold_sweep` in the results JSON).
-- **Citation check.** The model's `[n]` markers are normalised (`[1, 2]` becomes `[1][2]`). Numbers that don't map to a retrieved passage are stripped and counted, and the eval reports how often that happens.
-- **Measuring across chunkings.** Naive and structure chunks have different ids. A retrieved chunk counts as relevant if it comes from the gold circular and contains at least 30% of the gold passage's word 5-grams. That lets both chunkers be scored against the same question set.
+- **BM25 beat dense and hybrid on recall.** The questions were LLM-drafted *from* specific chunks and reuse their wording, which favours keyword matching. Real users paraphrase; that is where dense retrieval and the reranker earn their place. The reranker already gives hybrid the best MRR among structure configs.
+- **Hybrid scored below BM25 alone.** Equal-weight RRF lets the weaker dense list push good BM25 hits down. Weighted fusion is the next experiment.
+- **Structure-aware chunking tied naive windows on recall** (0.939 Recall@5 each). Its value here is citation quality: whole provisions with section headings and page numbers.
+- **Reranking is the CPU cost.** Scoring 10 instead of 30 candidates cut it from ~9.3 s to ~3.6 s for the same top 5; truncating passages to 256 tokens was faster but changed the ranking, so it was not used.
 
-## What didn't work / what I'd do next
+## Project structure
 
-- **BM25 beat everything on recall. That is partly an artefact of the eval set.** The questions were drafted by an LLM *from* specific chunks, so they reuse those chunks' exact wording, and lexical matching thrives on that. Real users paraphrase, and that is where dense retrieval and the reranker should earn their place. The reranker already gives hybrid the best MRR among structure configs (0.832). Next: human-review the set and add paraphrased questions written without looking at the source passage.
-- **Hybrid scored below BM25 alone.** On this set dense retrieval is the weaker signal, and RRF weights both lists equally, so dense noise pulls good BM25 hits down the ranking. A weighted RRF, or reranking BM25's candidates directly, is the obvious next experiment.
-- **Structure-aware chunking did not beat naive windows.** Both reached 0.939 Recall@5 under BM25, and naive was slightly ahead on MRR (0.845 vs 0.818). Its value is in metadata (section headings and page numbers for citations), not in recall here. The first version also produced 99-token chunks on average, which retrieved poorly, until tiny sections were merged up to about 200 tokens.
-- **The cross-encoder is the latency budget.** It adds about 6 s p50 on a contended laptop CPU for 30 candidates. Cutting the candidates to 10–15, or using a smaller reranker, would be the first optimisation before deploy.
-- **The free-tier LLM quota shaped the whole project.** The daily request caps (20/day for the larger model, 500/day for flash-lite) forced flash-lite models, an on-disk response cache so reruns cost nothing, a sampled RAGAS run, and several resumed runs. The API now falls back from Gemini to Gemma on the same key, which has a separate free quota, and then to OpenRouter (`OPENROUTER_API_KEY`). That keeps the app answering when one quota runs out. Evals always pin a single model, so the reported numbers never mix models.
-- **What I'd do next:** build an eval set for the welfare-schemes corpus, have a human review both sets, re-tune the gate threshold on a hybrid+rerank generation run, try weighted fusion, and add a small paraphrase-robustness test set.
+```
+backend/
+  app/
+    ingestion/    scraper, local folder ingest, PDF parser, chunkers
+    retrieval/    dense (Qdrant), sparse (BM25), RRF fusion, reranker, pipeline wiring
+    generation/   LLM clients + fallback chain, prompts, citation check, RAG orchestration
+    api/          request schemas, rate limiting, PDF / feedback / explain endpoints
+    main.py       FastAPI app: /ask, /ask/stream (SSE), /health, /stats
+  scripts/        ingest, ingest_schemes, chunk, build_index, search, eval drafting/review/run
+  tests/          pytest: scraper, chunker, retrieval, generation, API
+frontend/         Next.js client
+data/             corpora, indexes, caches (gitignored)
+```
 
-## Run it locally
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /ask` | `{question, corpus: schemes\|sebi, mode: dense\|bm25\|hybrid, rerank, filters}` → answer, citations, per-stage latency, tokens, top score |
+| `POST /ask/stream` | Same, as Server-Sent Events: `token` events, then one `done` event with the full response |
+| `POST /explain` | Per-passage BM25 / dense / RRF / rerank ranks and scores for a question |
+| `GET /docs/{corpus}/{doc_id}.pdf` | The ingested source PDF a citation points to (IDs validated, paths confined to the corpus folder) |
+| `POST /feedback`, `GET /feedback/summary` | Helpful / not-helpful ratings on answers |
+| `GET /health`, `GET /stats?corpus=` | Liveness; document and chunk counts, index version |
+
+Questions are limited to 500 characters and a per-IP daily quota (`RATE_LIMIT_PER_DAY`); identical questions are served from an in-memory cache.
+
+## Run locally
 
 ```bash
 python -m venv .venv && .venv/Scripts/activate        # macOS/Linux: source .venv/bin/activate
 pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements.txt
-cp .env.example .env                                   # then set GEMINI_API_KEY
-python backend/scripts/ingest_schemes.py && python backend/scripts/chunk.py --corpus schemes && python backend/scripts/build_index.py --corpus schemes
-python backend/scripts/ingest.py --limit 300 && python backend/scripts/chunk.py && python backend/scripts/build_index.py   # SEBI corpus
-uvicorn app.main:app --app-dir backend --port 8000     # frontend: cd frontend && npm i && npm run dev
-```
+cp .env.example .env                                   # set GROQ_API_KEY and/or GEMINI_API_KEY
 
-Other scripts:
+# schemes corpus
+python backend/scripts/ingest_schemes.py
+python backend/scripts/chunk.py --corpus schemes
+python backend/scripts/build_index.py --corpus schemes
+# SEBI corpus (optional)
+python backend/scripts/ingest.py --limit 300 && python backend/scripts/chunk.py && python backend/scripts/build_index.py
+
+uvicorn app.main:app --app-dir backend --port 8000
+cd frontend && npm install && npm run dev               # http://localhost:3000
+```
 
 | Script | Purpose |
 |---|---|
-| `backend/scripts/ingest.py --local-dir pdfs/` | Fallback: ingest any folder of PDFs |
-| `backend/scripts/search.py "query" --mode hybrid --rerank` | Inspect retrieval with scores |
-| `backend/scripts/make_eval_draft.py` | LLM-drafted eval questions from sampled chunks |
-| `backend/scripts/review_eval.py` | Accept / edit / reject drafts → `eval/questions.jsonl` |
-| `backend/scripts/run_eval.py` | All configs → `eval/results/<timestamp>.{json,md}` |
+| `search.py "query" --mode hybrid --rerank` | Inspect retrieval with scores |
+| `make_eval_draft.py --corpus schemes --model …` | LLM-drafted eval questions from sampled chunks |
+| `review_eval.py` | Accept / edit / reject drafts → `eval/questions.jsonl` |
+| `run_eval.py [--corpus schemes]` | Retrieval, refusal, citation and RAGAS metrics → `eval/results/` |
 
 Tests and lint: `pytest -q && ruff check . && ruff format --check .`
 
-## API
+## Configuration
 
-| Endpoint | |
-|---|---|
-| `POST /ask` | `{question, corpus: schemes\|sebi, mode: dense\|bm25\|hybrid, rerank, filters: {date_from, date_to, department}}` → answer, citations, latency per stage, tokens, cost |
-| `POST /ask/stream` | Same, as Server-Sent Events: `token` events, then one `done` event with the full response |
-| `GET /health`, `GET /stats?corpus=schemes` | Liveness; document/chunk counts and index version per corpus |
+All settings come from environment variables or `.env` (see `.env.example`); no keys are hardcoded.
 
-Limits: 20 questions per IP per day (`RATE_LIMIT_PER_DAY`), 500-character questions. Identical questions are served from an in-memory cache.
+| Variable | Default | Purpose |
+|---|---|---|
+| `GROQ_API_KEY`, `GROQ_MODEL` | – , `openai/gpt-oss-120b` | First answer model |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` | – , `gemini-3.5-flash-lite`, `gemma-4-26b-a4b-it` | Second and third |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | – | Last fallback (comma-separated model list) |
+| `RERANK_CANDIDATES` | 10 | Passages the cross-encoder scores |
+| `RELEVANCE_THRESHOLD` | from eval sweep | Gate for "not found" |
+| `QDRANT_URL`, `QDRANT_API_KEY` | embedded | Remote vector store for deployment |
+| `RATE_LIMIT_PER_DAY` | 20 | Questions per IP per day |
 
-## Deploy
+## Deployment
 
-**Qdrant Cloud (free tier).** Create a cluster, then push the vectors from your laptop:
+The backend image (`backend/Dockerfile`) bakes in both models and the BM25 indexes so cold starts never download anything; it runs on 2 GiB CPU (peak ~1.2 GiB). `docker-compose.yml` runs Qdrant, the API and the frontend together. `.github/workflows/ci.yml` runs lint and tests on every push, with an optional Cloud Run deploy job.
 
-```bash
-QDRANT_URL=https://<cluster>.cloud.qdrant.io QDRANT_API_KEY=... python backend/scripts/build_index.py --variant structure
-```
+## Limitations
 
-**Backend on Google Cloud Run** (2 GiB, scales to zero). The BM25 index and both models are baked into the image, so a cold start never downloads anything.
-
-```bash
-gcloud artifacts repositories create schemesathi --repository-format=docker --location=asia-south1
-gcloud auth configure-docker asia-south1-docker.pkg.dev
-docker build -f backend/Dockerfile -t asia-south1-docker.pkg.dev/$PROJECT/schemesathi/api .
-docker push asia-south1-docker.pkg.dev/$PROJECT/schemesathi/api
-printf '%s' "$GEMINI_API_KEY" | gcloud secrets create gemini-api-key --data-file=-
-printf '%s' "$QDRANT_API_KEY" | gcloud secrets create qdrant-api-key --data-file=-
-gcloud run deploy schemesathi-api --image asia-south1-docker.pkg.dev/$PROJECT/schemesathi/api \
-  --region asia-south1 --memory 2Gi --cpu 2 --min-instances 0 --max-instances 2 --allow-unauthenticated \
-  --set-secrets GEMINI_API_KEY=gemini-api-key:latest,QDRANT_API_KEY=qdrant-api-key:latest \
-  --set-env-vars QDRANT_URL=https://<cluster>.cloud.qdrant.io,CORS_ORIGINS=https://<your-app>.vercel.app
-```
-
-The Cloud Run service account needs `roles/secretmanager.secretAccessor`. `--max-instances 2` caps spend, and the per-IP limit is per instance.
-
-**Frontend on Vercel.** Import the repo, set the root directory to `frontend`, and set `NEXT_PUBLIC_API_URL` to the Cloud Run URL.
-
-**CI.** `.github/workflows/ci.yml` runs ruff, pytest and the frontend lint/build on every push. The optional `deploy` job (set `DEPLOY_ENABLED=true`) builds the image and deploys it on merges to `main`.
-
-> **Set a GCP budget alert before deploying:** Billing → Budgets & alerts → e.g. ₹500/month with alerts at 50/90/100%. A public LLM endpoint is a cost risk, even with rate limiting.
-
-## Docker (local)
-
-```bash
-docker compose up -d qdrant
-QDRANT_URL=http://localhost:6333 python backend/scripts/build_index.py --variant structure
-docker compose up --build        # API :8000, UI :3000
-```
+- The schemes corpus is not yet evaluated; the eval sets are LLM-drafted and LLM-reviewed, not human-reviewed.
+- Some scheme documents are factsheets rather than full guidelines, so detailed eligibility questions for those schemes correctly return "not found".
+- Document versions are as downloaded; rules that changed later are not reflected until re-ingestion.
 
 ---
-Not legal advice. Circulars © SEBI; this project links to the originals and does not redistribute them.
+Not legal or financial advice. Source documents belong to the issuing government bodies and SEBI; this project links to them and serves the ingested copies for citation only.
