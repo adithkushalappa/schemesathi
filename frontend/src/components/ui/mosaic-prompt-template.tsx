@@ -85,6 +85,8 @@ export interface MosaicPromptTemplateProps {
   onSubmit?: (submission: MosaicSubmit) => void
   /** Get Started and the logo. Defaults to scrolling home and focusing the composer. */
   onGetStarted?: () => void
+  /** One-click example questions under the composer. */
+  suggestions?: string[]
   /** Nav, kicker and footer label of the second section (default "Pricing"). */
   pricingLabel?: string
   /** Replaces "/ month" under each plan's number. */
@@ -500,6 +502,7 @@ export default function MosaicPromptTemplate({
   currency = "$",
   yearlyDiscount = 0.2,
   pricingLabel = "Pricing",
+  suggestions = [],
   priceUnit,
   footerNote = "Made from a sentence.",
   accent = "ice",
@@ -1263,7 +1266,7 @@ export default function MosaicPromptTemplate({
               data-nudge={nudge ? "true" : "false"}
               onSubmit={submit}
               onPointerMove={sheen}
-              aria-label="Describe your app"
+              aria-label="Ask about a government scheme"
             >
               <span className="mpt-sheen" aria-hidden="true" />
               {phase === "idle" && (
@@ -1287,7 +1290,7 @@ export default function MosaicPromptTemplate({
                     />
                     {empty && (
                       <span className="mpt-ph" aria-hidden="true">
-                        {focused ? "Describe your app in a sentence or two..." : typed}
+                        {focused ? "Ask a question about a scheme..." : typed}
                         {!focused && <i className="mpt-caret" />}
                       </span>
                     )}
@@ -1465,8 +1468,26 @@ export default function MosaicPromptTemplate({
               )}
             </form>
             <p className="mpt-hint">
-              <kbd>Enter</kbd> to build <span aria-hidden="true">/</span> <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
+              <kbd>Enter</kbd> to ask <span aria-hidden="true">/</span> <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
             </p>
+            {suggestions.length > 0 && (
+              <ul className="mpt-sugg" aria-label="Example questions">
+                {suggestions.map((s) => (
+                  <li key={s}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSubmit
+                          ? onSubmit({ prompt: s, platform: platforms[platform]?.label || "", model: models[model] || "", files: [] })
+                          : setPrompt(s)
+                      }
+                    >
+                      {s}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <button type="button" className="mpt-cue" onClick={() => go("features")} aria-label="Scroll to features">
@@ -1697,6 +1718,9 @@ const MPT_CSS = `
 .mpt-send:hover{transform:scale(1.07)}
 .mpt-send:active{transform:scale(.94)}
 .mpt-hint{font-size:12px;color:var(--mpt-mute);letter-spacing:.01em;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+.mpt-sugg{list-style:none;margin:14px auto 0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:760px}
+.mpt-sugg button{font:inherit;font-size:13px;line-height:1.3;color:#e2e2e7;padding:7px 12px;border-radius:999px;background:rgba(20,20,24,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);backdrop-filter:blur(8px);cursor:pointer;transition:background .2s,box-shadow .2s;text-align:left}
+.mpt-sugg button:hover,.mpt-sugg button:focus-visible{background:rgba(40,40,46,.75);box-shadow:inset 0 0 0 1px var(--mpt-a1);outline:none}
 .mpt-hint kbd{font:inherit;font-size:11px;padding:1px 6px;border-radius:5px;background:rgba(20,20,24,.7);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);color:#e2e2e7}
 
 .mpt-build{display:flex;flex-direction:column;gap:14px;padding:2px 6px 0 0}
@@ -1825,6 +1849,7 @@ const MPT_CSS = `
 .mpt-done{grid-template-columns:1fr}
 .mpt-device{justify-self:center}
 .mpt-hint{display:none}
+.mpt-sugg{margin-top:8px}
 }
 @media (max-width:420px){
 .mpt-chip{height:30px;padding:0 9px 0 8px;font-size:12px}

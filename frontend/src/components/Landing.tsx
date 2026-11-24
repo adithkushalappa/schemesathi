@@ -89,6 +89,12 @@ export default function Landing() {
         { label: "SEBI rules", icon: "bars" },
       ]}
       models={Object.keys(MODES)}
+      suggestions={[
+        "Who is eligible for PM-KISAN?",
+        "What is the premium and cover under PMJJBY?",
+        "How do I get a free LPG connection under Ujjwala?",
+        "What does PM-JAY cover for people above 70?",
+      ]}
       featuresTitle="Built to be trusted"
       featuresLede="Every answer comes from official government documents, and every sentence points to the passage it came from."
       features={[
