@@ -1,6 +1,7 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Mode = "dense" | "hybrid" | "hybrid+rerank";
+export type Corpus = "schemes" | "sebi";
 
 export interface Citation {
   n: number;
@@ -31,6 +32,7 @@ export interface AnswerResponse {
 export async function askStream(
   question: string,
   mode: Mode,
+  corpus: Corpus,
   onToken: (t: string) => void,
   signal?: AbortSignal,
 ): Promise<AnswerResponse> {
@@ -39,6 +41,7 @@ export async function askStream(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       question,
+      corpus,
       mode: mode === "hybrid+rerank" ? "hybrid" : mode,
       rerank: mode === "hybrid+rerank",
     }),

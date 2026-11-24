@@ -24,6 +24,8 @@ class RAGConfig:
     relevance_threshold: float = 0.1
     price_in_per_m: float = 0.0
     price_out_per_m: float = 0.0
+    system: str = SYSTEM
+    not_found: str = NOT_FOUND
 
 
 def _ms(t0: float) -> float:
@@ -84,12 +86,12 @@ class RAG:
             latency_ms=lat,
             retrieved_chunk_ids=[h.chunk_id for h in hits],
         )
-        if llm_result is None or llm_result.text.strip().startswith(NOT_FOUND):
+        if llm_result is None or llm_result.text.strip().startswith(self.cfg.not_found):
             tokens = {}
             if llm_result:
                 tokens = {"input": llm_result.input_tokens, "output": llm_result.output_tokens}
             return AnswerResponse(
-                answer=NOT_FOUND,
+                answer=self.cfg.not_found,
                 found=False,
                 tokens_used=tokens,
                 cost_usd=self._cost(llm_result),
@@ -129,7 +131,9 @@ class RAG:
         result = None
         if self.gate(hits, reranked):
             t = time.perf_counter()
-            result = self.llm.generate(SYSTEM, build_prompt(question, [h.chunk for h in hits]))
+            result = self.llm.generate(
+                self.cfg.system, build_prompt(question, [h.chunk for h in hits])
+            )
             lat["generation"] = _ms(t)
         lat["total"] = _ms(t_all)
         return self._response(hits, mode, reranked, lat, result)
@@ -148,14 +152,16 @@ class RAG:
         result = None
         if self.gate(hits, reranked):
             t = time.perf_counter()
-            for ev in self.llm.stream(SYSTEM, build_prompt(question, [h.chunk for h in hits])):
+            for ev in self.llm.stream(
+                self.cfg.system, build_prompt(question, [h.chunk for h in hits])
+            ):
                 if isinstance(ev, LLMResult):
                     result = ev
                 else:
                     yield ev
             lat["generation"] = _ms(t)
         else:
-            yield NOT_FOUND
+            yield self.cfg.not_found
         lat["total"] = _ms(t_all)
         yield self._response(hits, mode, reranked, lat, result)
 

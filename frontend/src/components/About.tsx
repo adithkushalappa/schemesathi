@@ -33,12 +33,12 @@ export default function About() {
         ))}
       </ol>
       <p className="text-sm text-muted">
-        Chunking follows each circular&apos;s own numbered paragraphs (1., 3.2., 5.2.3.) instead of
+        Chunking follows each document&apos;s own numbered paragraphs (1., 3.2., 5.2.3.) instead of
         fixed windows, so a retrieved passage is a whole provision with its section heading.
         Every number below comes from <code>backend/scripts/run_eval.py</code>.
       </p>
 
-      <h2 className="text-lg font-semibold">Evaluation</h2>
+      <h2 className="text-lg font-semibold">Evaluation (SEBI corpus; the schemes corpus is not evaluated yet)</h2>
       {retrieval.length === 0 ? (
         <p className="text-sm text-muted">Evaluation has not been run yet.</p>
       ) : (

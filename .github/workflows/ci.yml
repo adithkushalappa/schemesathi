@@ -45,8 +45,8 @@ jobs:
       # BM25 index is baked into the image but data/ is gitignored, so CI downloads it.
       - run: gcloud storage cp -r gs://${{ vars.GCP_INDEX_BUCKET }}/data .
       - run: |
-          IMAGE=${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/nyayagpt/api:${{ github.sha }}
+          IMAGE=${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/schemesathi/api:${{ github.sha }}
           gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
           docker build -f backend/Dockerfile -t "$IMAGE" .
           docker push "$IMAGE"
-          gcloud run deploy nyayagpt-api --image "$IMAGE" --region ${{ vars.GCP_REGION }} --quiet
+          gcloud run deploy schemesathi-api --image "$IMAGE" --region ${{ vars.GCP_REGION }} --quiet

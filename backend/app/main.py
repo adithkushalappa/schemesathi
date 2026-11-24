@@ -8,6 +8,7 @@ import time
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from functools import cache
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,22 +26,28 @@ class JsonFormatter(logging.Formatter):
     def format(self, r: logging.LogRecord) -> str:
         out = {"ts": self.formatTime(r), "level": r.levelname, "msg": r.getMessage()}
         out.update(getattr(r, "extra_fields", {}))
+        if r.exc_info:
+            out["exc"] = self.formatException(r.exc_info)
         return json.dumps(out)
 
 
 handler = logging.StreamHandler()
 handler.setFormatter(JsonFormatter())
-log = logging.getLogger("nyayagpt")
+log = logging.getLogger("schemesathi")
 log.addHandler(handler)
 log.setLevel(logging.INFO)
 log.propagate = False
 
 
 @cache
-def get_rag() -> RAG:
+def _rag(corpus: str) -> RAG:
     from app.retrieval.pipeline import build_rag
 
-    return build_rag()
+    return build_rag(corpus=corpus)  # type: ignore[arg-type]
+
+
+def get_rag(req: AskRequest) -> RAG:
+    return _rag(req.corpus)
 
 
 limiter = DailyLimiter(settings.rate_limit_per_day)
@@ -51,12 +58,13 @@ answers = LRUCache(settings.answer_cache_size)
 async def lifespan(app: FastAPI):
     if settings.warmup:
         # Load models + indexes before the first request so it isn't the slow one.
-        rag = get_rag()
-        rag.retrieve("warmup", "hybrid", True, None)
+        for corpus in ("sebi", "schemes"):
+            if (settings.corpus_dir(corpus) / "bm25_structure").exists():
+                _rag(corpus).retrieve("warmup", "hybrid", True, None)
     yield
 
 
-app = FastAPI(title="NyayaGPT", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="SchemeSathi", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
@@ -67,7 +75,13 @@ app.add_middleware(
 
 def _key(req: AskRequest) -> str:
     return json.dumps(
-        [req.question.lower(), req.mode, req.rerank, req.filters and req.filters.model_dump()],
+        [
+            req.corpus,
+            req.question.lower(),
+            req.mode,
+            req.rerank,
+            req.filters and req.filters.model_dump(),
+        ],
         sort_keys=True,
     )
 
@@ -92,6 +106,7 @@ def _log(ip: str, req: AskRequest, r: AnswerResponse, cached: bool) -> None:
         extra={
             "extra_fields": {
                 "ip": ip,
+                "corpus": req.corpus,
                 "mode": req.mode,
                 "rerank": req.rerank,
                 "found": r.found,
@@ -110,11 +125,11 @@ def health() -> dict:
 
 
 @app.get("/stats")
-def stats() -> dict:
+def stats(corpus: Literal["sebi", "schemes"] = "sebi") -> dict:
     from app.retrieval.pipeline import bm25
 
-    chunks = bm25("structure").chunks
-    vpath = settings.data_dir / "index_version.json"
+    chunks = bm25("structure", corpus).chunks
+    vpath = settings.corpus_dir(corpus) / "index_version.json"
     return {
         "documents": len({c["doc_id"] for c in chunks}),
         "chunks": len(chunks),

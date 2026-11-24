@@ -15,6 +15,7 @@ class FilterIn(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=3)
+    corpus: Literal["sebi", "schemes"] = "sebi"
     mode: Literal["dense", "bm25", "hybrid"] = "hybrid"
     rerank: bool = True
     filters: FilterIn | None = None

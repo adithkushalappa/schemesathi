@@ -96,3 +96,14 @@ def test_llm_failure_is_503(client):
     )
     r = client.post("/ask", json={"question": "anything?"})
     assert r.status_code == 503 and "quota" in r.json()["detail"]
+
+
+def test_ask_corpus_is_validated_and_keys_the_cache(client):
+    r = client.post("/ask", json={"question": "who is eligible?", "corpus": "crypto"})
+    assert r.status_code == 422
+    for corpus in ("sebi", "schemes"):
+        assert (
+            client.post("/ask", json={"question": "who is eligible?", "corpus": corpus}).status_code
+            == 200
+        )
+    assert client.llm.calls == 2  # same question, different corpus: not a cache hit

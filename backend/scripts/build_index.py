@@ -23,20 +23,23 @@ FILES = {"structure": "chunks.jsonl", "naive": "chunks_naive.jsonl"}
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--variant", choices=[*FILES, "all"], default="all")
+    p.add_argument("--corpus", choices=["sebi", "schemes"], default="sebi")
     a = p.parse_args()
+    root = settings.corpus_dir(a.corpus)
     variants = list(FILES) if a.variant == "all" else [a.variant]
     for v in variants:
-        chunks = load_chunks(settings.data_dir / FILES[v])
+        chunks = load_chunks(root / FILES[v])
         t = time.perf_counter()
-        BM25Retriever.build(chunks, pipeline.bm25_dir(v))
-        pipeline.dense(v).build(chunks)
+        BM25Retriever.build(chunks, pipeline.bm25_dir(v, a.corpus))
+        pipeline.dense(v, a.corpus).build(chunks)
         print(f"{v}: indexed {len(chunks)} chunks in {time.perf_counter() - t:.1f}s")
     info = {
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "embed_model": settings.embed_model,
         "variants": variants,
+        "corpus": a.corpus,
     }
-    (settings.data_dir / "index_version.json").write_text(json.dumps(info), "utf-8")
+    (root / "index_version.json").write_text(json.dumps(info), "utf-8")
 
 
 if __name__ == "__main__":

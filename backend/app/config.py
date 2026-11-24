@@ -10,7 +10,9 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     scrape_limit: int = 50
-    scrape_user_agent: str = "NyayaGPT-research-bot/0.1 (academic RAG project; contact via GitHub)"
+    scrape_user_agent: str = (
+        "SchemeSathi-research-bot/0.1 (academic RAG project; contact via GitHub)"
+    )
     scrape_delay_min: float = 1.0
     scrape_delay_max: float = 2.0
     gemini_api_key: str = ""
@@ -27,8 +29,10 @@ class Settings(BaseSettings):
 
     # generation
     gemini_model: str = "gemini-3.5-flash-lite"
+    # tried when gemini_model fails (e.g. daily quota); Gemma has its own free quota
+    gemini_fallback_model: str = "gemma-4-26b-a4b-it"
     openrouter_api_key: str = ""  # optional fallback when Gemini errors / hits quota
-    openrouter_model: str = "openrouter/free"
+    openrouter_model: str = "google/gemma-4-31b-it:free"  # pinned, non-reasoning
     # Cheaper/higher-quota model for drafting eval questions and as the RAGAS judge.
     eval_llm_model: str = "gemini-3.1-flash-lite"
     llm_cache_dir: Path = Path("data/llm_cache")
@@ -44,6 +48,10 @@ class Settings(BaseSettings):
     max_question_chars: int = 500
     answer_cache_size: int = 512
     warmup: bool = True
+
+    def corpus_dir(self, corpus: str = "sebi") -> Path:
+        """SEBI lives at data/ (original layout); other corpora get data/<corpus>/."""
+        return self.data_dir if corpus == "sebi" else self.data_dir / corpus
 
     @property
     def raw_dir(self) -> Path:

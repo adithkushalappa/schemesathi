@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "NyayaGPT",
-  description: "Cited answers from SEBI regulatory circulars",
+  title: "SchemeSathi",
+  description: "Cited answers from official welfare-scheme documents and SEBI circulars",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

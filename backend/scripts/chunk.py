@@ -1,9 +1,10 @@
 """Parse every PDF in metadata.jsonl and write both chunk sets.
 
-    python backend/scripts/chunk.py
--> data/chunks.jsonl (structure-aware) and data/chunks_naive.jsonl
+    python backend/scripts/chunk.py [--corpus schemes]
+-> <corpus dir>/chunks.jsonl (structure-aware) and chunks_naive.jsonl
 """
 
+import argparse
 import json
 import statistics
 import sys
@@ -20,7 +21,10 @@ MIN_DOC_CHARS = 200  # less than this = scanned image PDF with no text layer; sk
 
 
 def main() -> None:
-    metas = [json.loads(x) for x in settings.metadata_path.open(encoding="utf-8") if x.strip()]
+    p = argparse.ArgumentParser()
+    p.add_argument("--corpus", choices=["sebi", "schemes"], default="sebi")
+    root = settings.corpus_dir(p.parse_args().corpus)
+    metas = [json.loads(x) for x in (root / "metadata.jsonl").open(encoding="utf-8") if x.strip()]
     outputs = {"chunks.jsonl": structure_chunks, "chunks_naive.jsonl": naive_chunks}
     results: dict[str, list] = {k: [] for k in outputs}
     skipped = 0
@@ -34,7 +38,7 @@ def main() -> None:
 
     print(f"docs: {len(metas) - skipped} (skipped {skipped} without text layer)")
     for name, chunks in results.items():
-        with (settings.data_dir / name).open("w", encoding="utf-8") as f:
+        with (root / name).open("w", encoding="utf-8") as f:
             for c in chunks:
                 f.write(json.dumps(asdict(c), ensure_ascii=False) + "\n")
         sizes = [c.n_tokens for c in chunks]

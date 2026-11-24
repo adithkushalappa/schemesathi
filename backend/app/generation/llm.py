@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import time
 from collections.abc import Iterator
@@ -69,9 +70,15 @@ class GeminiLLM:
     def stream(self, system: str, prompt: str) -> Iterator[str | LLMResult]:
         parts: list[str] = []
         usage = None
-        for ev in self.client.models.generate_content_stream(
-            model=self.model, contents=prompt, config=self.config(system)
-        ):
+        # the request is sent when the first chunk is pulled, so retry that pull only
+        events = self._retry(
+            lambda: _peek(
+                self.client.models.generate_content_stream(
+                    model=self.model, contents=prompt, config=self.config(system)
+                )
+            )
+        )
+        for ev in events:
             if ev.text:
                 parts.append(ev.text)
                 yield ev.text
@@ -83,6 +90,13 @@ class GeminiLLM:
         )
 
 
+def _peek(it):
+    """Pull the first item now (raising any request error here), then replay it."""
+    it = iter(it)
+    first = next(it, None)
+    return it if first is None else itertools.chain([first], it)
+
+
 class OpenRouterLLM:
     """OpenAI-compatible chat completions via OpenRouter, using plain httpx."""
 
@@ -92,14 +106,17 @@ class OpenRouterLLM:
         import httpx
 
         self.http = httpx.Client(
-            headers={"Authorization": f"Bearer {api_key}", "X-Title": "NyayaGPT"}, timeout=60
+            headers={"Authorization": f"Bearer {api_key}", "X-Title": "SchemeSathi"}, timeout=60
         )
         self.model = model
         self.temperature = temperature
 
     def _body(self, system: str, prompt: str, stream: bool) -> dict:
+        # "a,b,c" -> OpenRouter tries b, then c, when a is down or rate-limited
+        primary, *alts = [m.strip() for m in self.model.split(",") if m.strip()]
         return {
-            "model": self.model,
+            "model": primary,
+            **({"models": [primary, *alts]} if alts else {}),
             "temperature": self.temperature,
             "stream": stream,
             "messages": [
@@ -109,12 +126,19 @@ class OpenRouterLLM:
         }
 
     def generate(self, system: str, prompt: str) -> LLMResult:
-        r = self.http.post(self.URL, json=self._body(system, prompt, False))
+        for attempt in range(4):  # free models: ~20 req/min; back off on 429 / 5xx
+            r = self.http.post(self.URL, json=self._body(system, prompt, False))
+            if r.status_code not in (429, 500, 502, 503) or attempt == 3:
+                break
+            time.sleep(10 * 2**attempt)
         r.raise_for_status()
         d = r.json()
         u = d.get("usage") or {}
+        text = d["choices"][0]["message"].get("content") or ""
+        if not text.strip():  # e.g. a reasoning model that spent its budget thinking
+            raise RuntimeError(f"OpenRouter {self.model} returned an empty answer")
         return LLMResult(
-            d["choices"][0]["message"]["content"] or "",
+            text,
             u.get("prompt_tokens", 0),
             u.get("completion_tokens", 0),
         )
@@ -122,19 +146,30 @@ class OpenRouterLLM:
     def stream(self, system: str, prompt: str) -> Iterator[str | LLMResult]:
         parts: list[str] = []
         usage: dict = {}
-        with self.http.stream("POST", self.URL, json=self._body(system, prompt, True)) as r:
-            r.raise_for_status()
-            for line in r.iter_lines():
-                if not line.startswith("data: ") or line == "data: [DONE]":
-                    continue  # skips SSE comments / keep-alives
-                d = json.loads(line[6:])
-                usage = d.get("usage") or usage
-                if d.get("choices") and (t := d["choices"][0].get("delta", {}).get("content")):
-                    parts.append(t)
-                    yield t
+        for attempt in range(3):  # free pools 429 often; nothing is sent to the user yet
+            with self.http.stream("POST", self.URL, json=self._body(system, prompt, True)) as r:
+                if r.status_code == 429 and attempt < 2:
+                    time.sleep(5 * 2**attempt)
+                    continue
+                r.raise_for_status()
+                yield from self._sse(r, parts, usage)
+                break
+        if not "".join(parts).strip():
+            raise RuntimeError(f"OpenRouter {self.model} returned an empty answer")
         yield LLMResult(
             "".join(parts), usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
         )
+
+    @staticmethod
+    def _sse(r, parts: list[str], usage: dict) -> Iterator[str]:
+        for line in r.iter_lines():
+            if not line.startswith("data: ") or line == "data: [DONE]":
+                continue  # skips SSE comments / keep-alives
+            d = json.loads(line[6:])
+            usage.update(d.get("usage") or {})
+            if d.get("choices") and (t := d["choices"][0].get("delta", {}).get("content")):
+                parts.append(t)
+                yield t
 
 
 class FallbackLLM:

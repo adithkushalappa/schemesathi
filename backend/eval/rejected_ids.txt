@@ -1,0 +1,8 @@
+q064	page-count artefact
+q070	form-template meta question
+q074	not a real question
+q084	'the circular' unidentifiable; trivially many matches
+q088	asks about the excerpt, not the regulation
+q124	corpus does cover 12.5% LTCG -> not truly unanswerable
+q131	ambiguous 'this circular'
+q132	ambiguous 'these units'

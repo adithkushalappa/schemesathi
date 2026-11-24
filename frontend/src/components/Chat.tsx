@@ -1,15 +1,34 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { askStream, type AnswerResponse, type Citation, type Mode } from "../lib/api";
+import { askStream, type AnswerResponse, type Citation, type Corpus, type Mode } from "../lib/api";
 
-const EXAMPLES = [
-  "What is the minimum securities market exposure for an individual to be an accredited investor?",
-  "How long is accreditation determined by a Manager valid?",
-  "What are the revised margin requirements for commodity derivatives?",
-  "What changed for net settlement of funds by mutual fund schemes in the cash market?",
-  "What is the RBI repo rate?",
-];
+const CORPORA: Record<Corpus, { label: string; placeholder: string; source: string; examples: string[] }> = {
+  schemes: {
+    label: "Welfare schemes",
+    placeholder: "Ask about a government scheme, e.g. who is eligible, benefits, how to apply…",
+    source: "Open official document ↗",
+    examples: [
+      "Who is eligible for PM-KISAN and how much do farmers get?",
+      "How can a poor household get a free LPG connection under Ujjwala?",
+      "What does Ayushman Bharat PM-JAY cover for senior citizens above 70?",
+      "What is the premium and cover under PMJJBY?",
+      "What is the RBI repo rate?",
+    ],
+  },
+  sebi: {
+    label: "Financial regulation (SEBI)",
+    placeholder: "Ask about SEBI circulars, e.g. disclosure timelines, margin rules…",
+    source: "Open original circular on sebi.gov.in ↗",
+    examples: [
+      "What is the minimum securities market exposure for an individual to be an accredited investor?",
+      "How long is accreditation determined by a Manager valid?",
+      "What are the revised margin requirements for commodity derivatives?",
+      "What changed for net settlement of funds by mutual fund schemes in the cash market?",
+      "What is the RBI repo rate?",
+    ],
+  },
+};
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "dense", label: "Dense", hint: "bge-small embeddings only" },
@@ -21,7 +40,9 @@ const MAX = 500;
 
 export default function Chat() {
   const [q, setQ] = useState("");
+  const [corpus, setCorpus] = useState<Corpus>("schemes");
   const [mode, setMode] = useState<Mode>("hybrid+rerank");
+  const cfg = CORPORA[corpus];
   const [text, setText] = useState("");
   const [res, setRes] = useState<AnswerResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -41,7 +62,7 @@ export default function Chat() {
     setErr(null);
     setOpen(null);
     try {
-      const r = await askStream(clean, mode, (t) => setText((s) => s + t), abort.current.signal);
+      const r = await askStream(clean, mode, corpus, (t) => setText((s) => s + t), abort.current.signal);
       setRes(r);
       setText(r.answer); // final text has invalid citations stripped
     } catch (e) {
@@ -60,6 +81,29 @@ export default function Chat() {
         }}
         className="space-y-3"
       >
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor="corpus" className="text-muted">
+            Search in
+          </label>
+          <select
+            id="corpus"
+            value={corpus}
+            disabled={busy}
+            onChange={(e) => {
+              setCorpus(e.target.value as Corpus);
+              setText("");
+              setRes(null);
+              setErr(null);
+            }}
+            className="rounded-lg border border-line bg-panel px-3 py-1.5 outline-none focus:border-accent focus:ring-2 focus:ring-accent/30"
+          >
+            {(Object.keys(CORPORA) as Corpus[]).map((c) => (
+              <option key={c} value={c}>
+                {CORPORA[c].label}
+              </option>
+            ))}
+          </select>
+        </div>
         <label htmlFor="q" className="sr-only">
           Question
         </label>
@@ -75,7 +119,7 @@ export default function Chat() {
               ask(q);
             }
           }}
-          placeholder="Ask about SEBI circulars, e.g. disclosure timelines, margin rules…"
+          placeholder={cfg.placeholder}
           className="w-full resize-y rounded-lg border border-line bg-panel p-3 text-base outline-none focus:border-accent focus:ring-2 focus:ring-accent/30"
         />
         <div className="flex flex-wrap items-center gap-3">
@@ -109,7 +153,7 @@ export default function Chat() {
       </form>
 
       <div className="flex flex-wrap gap-2">
-        {EXAMPLES.map((e) => (
+        {cfg.examples.map((e) => (
           <button
             key={e}
             onClick={() => ask(e)}
@@ -136,7 +180,7 @@ export default function Chat() {
           {res && res.citations.length > 0 && (
             <ol className="space-y-2 border-t border-line pt-3 text-sm">
               {res.citations.map((c) => (
-                <CitationItem key={c.n} c={c} open={open === c.n} toggle={() => setOpen(open === c.n ? null : c.n)} />
+                <CitationItem key={c.n} c={c} source={cfg.source} open={open === c.n} toggle={() => setOpen(open === c.n ? null : c.n)} />
               ))}
             </ol>
           )}
@@ -150,7 +194,10 @@ export default function Chat() {
 
 function renderWithCites(text: string, cites: Citation[], setOpen: (n: number) => void) {
   const known = new Set(cites.map((c) => c.n));
-  return text.split(/(\[\d+\])/g).map((part, i) => {
+  // Only **bold** is rendered (scheme answers use it for headings); everything else is plain text.
+  return text.split(/(\[\d+\]|\*\*[^*\n]+\*\*)/g).map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4)
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
     const m = part.match(/^\[(\d+)\]$/);
     if (!m || !known.has(+m[1])) return part;
     const n = +m[1];
@@ -167,7 +214,17 @@ function renderWithCites(text: string, cites: Citation[], setOpen: (n: number) =
   });
 }
 
-function CitationItem({ c, open, toggle }: { c: Citation; open: boolean; toggle: () => void }) {
+function CitationItem({
+  c,
+  source,
+  open,
+  toggle,
+}: {
+  c: Citation;
+  source: string;
+  open: boolean;
+  toggle: () => void;
+}) {
   return (
     <li className="rounded-md border border-line">
       <button onClick={toggle} aria-expanded={open} className="flex w-full gap-2 p-2 text-left">
@@ -175,8 +232,7 @@ function CitationItem({ c, open, toggle }: { c: Citation; open: boolean; toggle:
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{c.title}</span>
           <span className="block text-xs text-muted">
-            {c.date} · {c.circular_no || "circular no. n/a"}
-            {c.section && ` · ${c.section}`} · p. {c.pages.join(", ")}
+            {[c.date, c.circular_no, c.section, `p. ${c.pages.join(", ")}`].filter(Boolean).join(" · ")}
           </span>
         </span>
       </button>
@@ -185,7 +241,7 @@ function CitationItem({ c, open, toggle }: { c: Citation; open: boolean; toggle:
           <blockquote className="border-l-2 border-accent pl-2 text-muted">{c.snippet}…</blockquote>
           {c.url && (
             <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-accent underline">
-              Open original circular on sebi.gov.in ↗
+              {source}
             </a>
           )}
         </div>

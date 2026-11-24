@@ -36,6 +36,10 @@ THRESHOLDS = [0.0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5]
 
 
 RAGAS_SAMPLE = 0
+CORPUS = "sebi"
+JUDGE_MODEL = settings.eval_llm_model
+ANSWER_LLM = ""
+ANSWER_LLM_FOR: list[str] = []
 
 
 def load_questions() -> tuple[list[dict], str]:
@@ -46,7 +50,7 @@ def load_questions() -> tuple[list[dict], str]:
 
 def eval_retrieval(qs: list[dict], name: str, variant: str, depth: int = 10) -> dict:
     mode, rerank = CONFIGS[name]
-    rag = pipeline.build_rag(llm=FakeLLM(), variant=variant)
+    rag = pipeline.build_rag(llm=FakeLLM(), variant=variant, corpus=CORPUS)
     rag.cfg.k = depth
     per_q, lat = [], {"retrieval": [], "rerank": []}
     for q in qs:
@@ -109,15 +113,36 @@ def sweep_threshold(per_q: list[dict]) -> tuple[list[dict], float]:
 
 def eval_generation(qs: list[dict], name: str, variant: str, threshold: float, ragas: bool) -> dict:
     mode, rerank = CONFIGS[name]
-    rag = pipeline.build_rag(variant=variant, disk_cache=True)  # real Gemini, cached
+    llm = None
+    if ANSWER_LLM and (not ANSWER_LLM_FOR or name in ANSWER_LLM_FOR):
+        # "gemini:<model>" or "openrouter:<model>", e.g. when the default model's quota is spent
+        from app.generation.llm import CachedLLM, GeminiLLM, OpenRouterLLM
+
+        provider, model = ANSWER_LLM.split(":", 1)
+        inner = (
+            GeminiLLM(settings.gemini_api_key, model)
+            if provider == "gemini"
+            else OpenRouterLLM(settings.openrouter_api_key, model)
+        )
+        llm = CachedLLM(inner, settings.llm_cache_dir)
+    else:  # plain Gemini, no fallback chain: one model per reported number
+        from app.generation.llm import CachedLLM, GeminiLLM
+
+        llm = CachedLLM(
+            GeminiLLM(settings.gemini_api_key, settings.gemini_model), settings.llm_cache_dir
+        )
+    rag = pipeline.build_rag(llm=llm, variant=variant, disk_cache=True, corpus=CORPUS)
     rag.cfg.relevance_threshold = threshold
-    chunk_text = {c["chunk_id"]: c["text"] for c in pipeline.bm25(variant).chunks}
+    chunk_text = {c["chunk_id"]: c["text"] for c in pipeline.bm25(variant, CORPUS).chunks}
     rows, lat, costs = [], {}, []
     for i, q in enumerate(qs, 1):
         try:
             r = rag.answer(q["question"], mode, rerank)
         except Exception as e:  # daily free-tier quota: keep what we have, rerun tomorrow
-            if getattr(e, "code", None) != 429:
+            code = getattr(e, "code", None) or getattr(
+                getattr(e, "response", None), "status_code", None
+            )
+            if code != 429:
                 raise
             print(f"  quota exhausted at {i}/{len(qs)}; answers so far are cached")
             break
@@ -132,7 +157,7 @@ def eval_generation(qs: list[dict], name: str, variant: str, threshold: float, r
     out = {
         "config": name,
         "variant": variant,
-        "model": settings.gemini_model,
+        "model": rag.llm.model,
         "n_generated": len(rows),  # < n_questions means quota stopped the run early
         "relevance_threshold": threshold,
         "refusal_accuracy": round(sum(not x["r"].found for x in un) / len(un), 4) if un else None,
@@ -188,7 +213,7 @@ def run_ragas(samples: list[dict]) -> dict:
     cache = DiskCacheBackend(str(settings.data_dir / "ragas_cache"))
     judge = LangchainLLMWrapper(
         ChatGoogleGenerativeAI(
-            model=settings.eval_llm_model, temperature=0, google_api_key=settings.gemini_api_key
+            model=JUDGE_MODEL, temperature=0, google_api_key=settings.gemini_api_key
         ),
         cache=cache,
     )
@@ -275,16 +300,25 @@ def main() -> None:
         help="comma list of configs to run generation for, 'best', or 'none'",
     )
     p.add_argument("--no-ragas", action="store_true")
+    p.add_argument("--corpus", choices=["sebi", "schemes"], default="sebi")
+    p.add_argument("--answer-llm", default="", help="gemini:<id> or openrouter:<id>")
+    p.add_argument("--answer-llm-for", default="", help="configs it applies to (default: all)")
+    p.add_argument("--judge-model", default=settings.eval_llm_model, help="RAGAS judge (Gemini)")
     p.add_argument("--ragas-sample", type=int, default=40, help="answered questions to judge")
     p.add_argument("--fresh", action="store_true", help="recompute retrieval, ignore cache")
     a = p.parse_args()
-    global RAGAS_SAMPLE
-    RAGAS_SAMPLE = a.ragas_sample
+    global RAGAS_SAMPLE, ANSWER_LLM, ANSWER_LLM_FOR, CORPUS, EVAL_DIR, JUDGE_MODEL
+    CORPUS, JUDGE_MODEL = a.corpus, a.judge_model
+    if CORPUS != "sebi":
+        EVAL_DIR = EVAL_DIR / CORPUS
+    RAGAS_SAMPLE, ANSWER_LLM = a.ragas_sample, a.answer_llm
+    ANSWER_LLM_FOR = a.answer_llm_for.split(",") if a.answer_llm_for else []
 
     qs, qset = load_questions()
     qs = qs[: a.limit] if a.limit else qs
-    chunks = pipeline.bm25("structure").chunks
+    chunks = pipeline.bm25("structure", CORPUS).chunks
     res: dict = {
+        "corpus": CORPUS,
         "timestamp": time.strftime("%Y-%m-%dT%H-%M-%S"),
         "question_set": qset,
         "reviewed": sum(q.get("reviewed", False) for q in qs),
@@ -339,7 +373,13 @@ def main() -> None:
     (out / f"{res['timestamp']}.md").write_text(md, "utf-8")
     (out / "latest.md").write_text(md, "utf-8")
     # Compact copy for the frontend's About section (no per-question data).
-    fe = Path(__file__).resolve().parents[2] / "frontend" / "src" / "data" / "eval.json"
+    fe = (
+        Path(__file__).resolve().parents[2]
+        / "frontend"
+        / "src"
+        / "data"
+        / ("eval.json" if CORPUS == "sebi" else f"eval_{CORPUS}.json")
+    )
     if fe.parent.exists() and not a.limit:
         summary = {
             "generated": res["timestamp"],

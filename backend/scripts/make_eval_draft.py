@@ -1,7 +1,8 @@
 """Draft eval questions with the LLM from randomly sampled chunks (seeded).
 
     python backend/scripts/make_eval_draft.py --n 140
--> backend/eval/questions_draft.jsonl   (then review with scripts/review_eval.py)
+    python backend/scripts/make_eval_draft.py --corpus schemes --n 50 --model gemma-4-26b-a4b-it
+-> backend/eval/[<corpus>/]questions_draft.jsonl   (then review with scripts/review_eval.py)
 
 Mix (default n=140): 45% factual, 25% numeric, 15% multi-hop, 15% unanswerable.
 Multi-hop questions are built from two chunks of the SAME circular, so the answer needs both.
@@ -67,6 +68,34 @@ Topic excerpt:
 }
 
 
+# The templates are written for SEBI; other corpora swap in their own wording.
+WORDING = {
+    "schemes": [
+        (
+            "SEBI (Securities and Exchange Board of India) circulars",
+            "official Indian government welfare-scheme documents",
+        ),
+        ("a market participant", "a citizen"),
+        ('"this circular"', '"this document"'),
+        ("the same SEBI circular", "the same scheme document"),
+        ("Circular: {title}", "Document: {title}"),
+        (
+            "a SEBI-regulation assistant that is NOT answered by SEBI circulars — e.g. it concerns "
+            "RBI, IRDAI or income-tax rules, a specific company's private data",
+            "a government-scheme assistant that is NOT answered by official central scheme "
+            "documents — e.g. it concerns a state-only scheme, a private bank or insurance "
+            "product, income-tax rules, the status of one person's application",
+        ),
+    ]
+}
+
+
+def localise(text: str, corpus: str) -> str:
+    for a, b in WORDING.get(corpus, []):
+        text = text.replace(a, b)
+    return text
+
+
 def parse_json(text: str) -> dict | None:
     m = re.search(r"\{.*\}", text, re.S)
     try:
@@ -78,10 +107,19 @@ def parse_json(text: str) -> dict | None:
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--n", type=int, default=140)
+    p.add_argument("--corpus", choices=["sebi", "schemes"], default="sebi")
+    p.add_argument("--model", default=settings.eval_llm_model, help="Gemini API model id")
     a = p.parse_args()
+    system = localise(SYSTEM, a.corpus)
+    templates = {k: localise(v, a.corpus) for k, v in TEMPLATES.items()}
+    eval_dir = EVAL_DIR if a.corpus == "sebi" else EVAL_DIR / a.corpus
 
     rng = random.Random(SEED)
-    chunks = [c for c in load_chunks(settings.data_dir / "chunks.jsonl") if c["n_tokens"] >= 120]
+    chunks = [
+        c
+        for c in load_chunks(settings.corpus_dir(a.corpus) / "chunks.jsonl")
+        if c["n_tokens"] >= 120
+    ]
     by_doc: dict[str, list[dict]] = {}
     for c in chunks:
         by_doc.setdefault(c["doc_id"], []).append(c)
@@ -94,11 +132,9 @@ def main() -> None:
     )
     plan += ["unanswerable"] * (a.n - len(plan))
 
-    llm = CachedLLM(
-        GeminiLLM(settings.gemini_api_key, settings.eval_llm_model), settings.llm_cache_dir
-    )
-    EVAL_DIR.mkdir(exist_ok=True)
-    out_path = EVAL_DIR / "questions_draft.jsonl"
+    llm = CachedLLM(GeminiLLM(settings.gemini_api_key, a.model), settings.llm_cache_dir)
+    eval_dir.mkdir(parents=True, exist_ok=True)
+    out_path = eval_dir / "questions_draft.jsonl"
     used: set[str] = set()
     n_ok = 0
     with out_path.open("w", encoding="utf-8") as out:
@@ -112,10 +148,10 @@ def main() -> None:
                 c2 = None
                 gold = [] if qtype == "unanswerable" else [c1]
             used.add(c1["chunk_id"])
-            prompt = TEMPLATES[qtype].format(
+            prompt = templates[qtype].format(
                 title=c1["title"], text=c1["text"], text2=c2["text"] if c2 else ""
             )
-            obj = parse_json(llm.generate(SYSTEM, prompt).text)
+            obj = parse_json(llm.generate(system, prompt).text)
             if not obj or "question" not in obj:
                 print(f"  [{i}] unparsable, skipped")
                 continue

@@ -1,4 +1,4 @@
-# Build from the repo root:  docker build -f backend/Dockerfile -t nyayagpt-api .
+# Build from the repo root:  docker build -f backend/Dockerfile -t schemesathi-api .
 # Needs data/bm25_structure/ and data/index_version.json (run scripts/build_index.py first).
 
 # ---- deps: install wheels into /install ----
