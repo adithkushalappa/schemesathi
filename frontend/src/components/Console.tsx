@@ -76,6 +76,7 @@ export default function Console() {
   const [busy, setBusy] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [focus, setFocus] = useState<{ turn: number; n: number } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const started = useRef(false);
@@ -120,6 +121,7 @@ export default function Console() {
     setSessions((all) => [next, ...all.filter((x) => x.id !== next.id)]);
     setActiveId(next.id);
     setDraft("");
+    setFocus(null);
     ask(q, next.id, next.turns.length - 1, c, m);
   };
 
@@ -132,169 +134,247 @@ export default function Console() {
   }, []);
 
   const ready = draft.trim().length >= 3 && !busy;
+  // what the inspector shows: the clicked citation's turn, else the latest
+  const shownTurn = focus && focus.turn < turns.length ? focus.turn : turns.length - 1;
+  const shown = turns[shownTurn];
+
+  function newChat() {
+    setActiveId("");
+    setFocus(null);
+    setDrawer(false);
+  }
+
+  const history = (
+    <>
+      <div className="sc-side-head">
+        <span className="sc-kicker">
+          <i /> History
+        </span>
+        <button className="sc-mini" onClick={newChat} aria-label="New chat">
+          + New
+        </button>
+      </div>
+      <ul className="sc-hist">
+        {sessions.length === 0 && <li className="sc-muted">Your questions appear here.</li>}
+        {sessions.map((s) => (
+          <li key={s.id}>
+            <button
+              data-on={s.id === activeId}
+              onClick={() => {
+                setActiveId(s.id);
+                setFocus(null);
+                setDrawer(false);
+              }}
+            >
+              <span>{s.title}</span>
+              <small>
+                {CORPORA[s.turns[0]?.corpus ?? "schemes"].label} · {s.turns.length} q
+              </small>
+            </button>
+            <button
+              className="sc-del"
+              aria-label={`Delete ${s.title}`}
+              onClick={() => {
+                setSessions((all) => all.filter((x) => x.id !== s.id));
+                if (s.id === activeId) newChat();
+              }}
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 
   return (
     <div className="sc-root">
       <div className="sc-sky" aria-hidden="true" />
 
-      <header className="sc-head">
-        <Link href="/" className="sc-brand" aria-label="SchemeSathi home">
+      {/* left: history */}
+      <aside className="sc-side" aria-label="History">
+        <Link href="/" className="sc-brand sc-side-brand" aria-label="SchemeSathi home">
           <Mark /> <span>SchemeSathi</span>
         </Link>
-        <div className="sc-head-actions">
-          <button className="sc-ghost" onClick={() => setDrawer(true)} aria-expanded={drawer}>
-            History{sessions.length ? <em>{sessions.length}</em> : null}
-          </button>
-          <button className="sc-solid" onClick={() => setActiveId("")}>
-            New chat
-          </button>
-        </div>
-      </header>
+        {history}
+        <p className="sc-side-foot">Answers from official documents only. Not legal or financial advice.</p>
+      </aside>
 
-      <main className="sc-main">
-        {turns.length === 0 ? (
-          <section className="sc-empty">
-            <h1>
-              <span className="sc-sr">Ask any scheme</span>
-              <PixelText text="Ask any scheme" className="sc-ptitle" />
-            </h1>
-            <p className="sc-lede">Answers come only from official documents, and every sentence cites its source.</p>
-            <ul className="sc-sugg" aria-label="Example questions">
-              {CORPORA[corpus].examples.map((e) => (
-                <li key={e}>
-                  <button onClick={() => send(e)}>{e}</button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : (
-          turns.map((t, i) => <TurnView key={i} t={t} live={busy && i === turns.length - 1} />)
-        )}
-        <div ref={bottom} />
-      </main>
+      {/* centre: transcript + composer */}
+      <div className="sc-center">
+        <header className="sc-head">
+          <Link href="/" className="sc-brand sc-head-brand" aria-label="SchemeSathi home">
+            <Mark /> <span>SchemeSathi</span>
+          </Link>
+          <span className="sc-crumb">
+            {CORPORA[corpus].label} <b>/</b> {MODES.find((m) => m.id === mode)?.label}
+          </span>
+          <div className="sc-head-actions">
+            <button className="sc-ghost sc-drawer-btn" onClick={() => setDrawer(true)} aria-expanded={drawer}>
+              History{sessions.length ? <em>{sessions.length}</em> : null}
+            </button>
+            <button className="sc-solid" onClick={newChat}>
+              New chat
+            </button>
+          </div>
+        </header>
 
-      {/* composer: the landing page's, docked */}
-      <div className="sc-dock">
-        <form
-          className="sc-composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send(draft);
-          }}
-        >
-          <label htmlFor="sc-q" className="sc-sr">
-            Ask about a government scheme
-          </label>
-          <textarea
-            id="sc-q"
-            className="sc-input"
-            value={draft}
-            maxLength={MAX}
-            rows={1}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send(draft);
-              }
-            }}
-            placeholder={turns.length ? "Ask a follow-up…" : "Ask a question about a scheme…"}
-          />
-          <div className="sc-row">
-            <div className="sc-chips" role="radiogroup" aria-label="Documents">
-              {(Object.keys(CORPORA) as Corpus[]).map((c) => (
-                <button key={c} type="button" role="radio" aria-checked={corpus === c} className="sc-chip" onClick={() => setCorpus(c)}>
-                  <PixelIcon name={CORPORA[c].icon} /> {CORPORA[c].label}
-                </button>
-              ))}
-            </div>
-            <div className="sc-model">
-              <button type="button" className="sc-model-btn" aria-haspopup="listbox" aria-expanded={menu} onClick={() => setMenu(!menu)}>
-                <PixelIcon name="bolt" /> {MODES.find((m) => m.id === mode)?.label} <span aria-hidden="true">▾</span>
-              </button>
-              {menu && (
-                <ul className="sc-menu" role="listbox" aria-label="Search mode">
-                  {MODES.map((m) => (
-                    <li key={m.id}>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={mode === m.id}
-                        onClick={() => {
-                          setMode(m.id);
-                          setMenu(false);
-                        }}
-                      >
-                        {m.label}
-                      </button>
+        <div className="sc-scroll">
+          <main className="sc-main">
+            {turns.length === 0 ? (
+              <section className="sc-empty">
+                <h1>
+                  <span className="sc-sr">Ask any scheme</span>
+                  <PixelText text="Ask any scheme" className="sc-ptitle" />
+                </h1>
+                <p className="sc-lede">Answers come only from official documents, and every sentence cites its source.</p>
+                <ul className="sc-sugg" aria-label="Example questions">
+                  {CORPORA[corpus].examples.map((e) => (
+                    <li key={e}>
+                      <button onClick={() => send(e)}>{e}</button>
                     </li>
                   ))}
                 </ul>
+              </section>
+            ) : (
+              turns.map((t, i) => (
+                <TurnView
+                  key={i}
+                  t={t}
+                  live={busy && i === turns.length - 1}
+                  active={focus?.turn === i ? focus.n : null}
+                  onCite={(n) => setFocus(focus?.turn === i && focus.n === n ? null : { turn: i, n })}
+                />
+              ))
+            )}
+            <div ref={bottom} />
+          </main>
+        </div>
+
+        <div className="sc-dock">
+          <form
+            className="sc-composer"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send(draft);
+            }}
+          >
+            <label htmlFor="sc-q" className="sc-sr">
+              Ask about a government scheme
+            </label>
+            <textarea
+              id="sc-q"
+              className="sc-input"
+              value={draft}
+              maxLength={MAX}
+              rows={1}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send(draft);
+                }
+              }}
+              placeholder={turns.length ? "Ask a follow-up…" : "Ask a question about a scheme…"}
+            />
+            <div className="sc-row">
+              <div className="sc-chips" role="radiogroup" aria-label="Documents">
+                {(Object.keys(CORPORA) as Corpus[]).map((c) => (
+                  <button key={c} type="button" role="radio" aria-checked={corpus === c} className="sc-chip" onClick={() => setCorpus(c)}>
+                    <PixelIcon name={CORPORA[c].icon} /> {CORPORA[c].label}
+                  </button>
+                ))}
+              </div>
+              <div className="sc-model">
+                <button type="button" className="sc-model-btn" aria-haspopup="listbox" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+                  <PixelIcon name="bolt" /> {MODES.find((m) => m.id === mode)?.label} <span aria-hidden="true">▾</span>
+                </button>
+                {menu && (
+                  <ul className="sc-menu" role="listbox" aria-label="Search mode">
+                    {MODES.map((m) => (
+                      <li key={m.id}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={mode === m.id}
+                          onClick={() => {
+                            setMode(m.id);
+                            setMenu(false);
+                          }}
+                        >
+                          {m.label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              {busy ? (
+                <button type="button" className="sc-send" data-ready="true" onClick={() => abort.current?.abort()} aria-label="Stop">
+                  <span className="sc-stop" />
+                </button>
+              ) : (
+                <button type="submit" className="sc-send" data-ready={ready} disabled={!ready} aria-label="Ask">
+                  <PixelIcon name="arrow" />
+                </button>
               )}
             </div>
-            {busy ? (
-              <button type="button" className="sc-send" data-ready="true" onClick={() => abort.current?.abort()} aria-label="Stop">
-                <span className="sc-stop" />
-              </button>
-            ) : (
-              <button type="submit" className="sc-send" data-ready={ready} disabled={!ready} aria-label="Ask">
-                <PixelIcon name="arrow" />
-              </button>
-            )}
-          </div>
-        </form>
-        <p className="sc-hint">Answers from official documents only. Not legal or financial advice.</p>
+          </form>
+        </div>
       </div>
 
-      {/* history drawer */}
+      {/* right: sources + pipeline for the shown turn */}
+      <aside className="sc-insp" aria-label="Sources and pipeline">
+        <div className="sc-side-head">
+          <span className="sc-kicker">
+            <i /> Sources
+          </span>
+          {shown?.res && <span className="sc-count">{shown.res.citations.length} cited</span>}
+        </div>
+        <div className="sc-insp-body">
+          {!shown ? (
+            <p className="sc-muted">Ask a question. The passages behind the answer show up here.</p>
+          ) : !shown.res ? (
+            <p className="sc-muted">{busy ? "Searching the documents…" : "No sources for this answer."}</p>
+          ) : (
+            <>
+              {shownTurn !== turns.length - 1 && <p className="sc-insp-note">Showing: {shown.q}</p>}
+              <ol className="sc-insp-list">
+                {shown.res.citations.map((c) => (
+                  <InspCard
+                    key={c.n}
+                    c={c}
+                    hot={focus?.turn === shownTurn && focus.n === c.n}
+                    source={CORPORA[shown.corpus].source}
+                    onClick={() => setFocus({ turn: shownTurn, n: c.n })}
+                  />
+                ))}
+                {shown.res.citations.length === 0 && <li className="sc-muted">No passages were cited.</li>}
+              </ol>
+              <Pipeline r={shown.res} />
+            </>
+          )}
+        </div>
+      </aside>
+
+      {/* history drawer (narrow screens) */}
       {drawer && <div className="sc-scrim" onClick={() => setDrawer(false)} />}
       <aside className="sc-drawer" data-open={drawer} aria-label="History" aria-hidden={!drawer}>
         <div className="sc-drawer-head">
-          <span className="sc-kicker">
-            <i /> History
-          </span>
           <button className="sc-x" onClick={() => setDrawer(false)} aria-label="Close history">
             ✕
           </button>
         </div>
-        <ul className="sc-hist">
-          {sessions.length === 0 && <li className="sc-muted">Your questions appear here.</li>}
-          {sessions.map((s) => (
-            <li key={s.id}>
-              <button
-                data-on={s.id === activeId}
-                onClick={() => {
-                  setActiveId(s.id);
-                  setDrawer(false);
-                }}
-              >
-                <span>{s.title}</span>
-                <small>
-                  {CORPORA[s.turns[0]?.corpus ?? "schemes"].label} · {s.turns.length} q
-                </small>
-              </button>
-              <button
-                className="sc-del"
-                aria-label={`Delete ${s.title}`}
-                onClick={() => {
-                  setSessions((all) => all.filter((x) => x.id !== s.id));
-                  if (s.id === activeId) setActiveId("");
-                }}
-              >
-                ✕
-              </button>
-            </li>
-          ))}
-        </ul>
+        {history}
       </aside>
     </div>
   );
 }
 
-function TurnView({ t, live }: { t: Turn; live: boolean }) {
-  const [open, setOpen] = useState<number | null>(null);
+function TurnView({ t, live, active, onCite }: { t: Turn; live: boolean; active: number | null; onCite: (n: number) => void }) {
   const r = t.res;
   const known = new Set(r?.citations.map((c) => c.n) ?? []);
+  const open = r?.citations.find((c) => c.n === active);
   return (
     <article className="sc-turn">
       <p className="sc-q">{t.q}</p>
@@ -315,27 +395,33 @@ function TurnView({ t, live }: { t: Turn; live: boolean }) {
           </p>
         ) : t.answer ? (
           <div className="sc-answer" aria-live={live ? "polite" : undefined}>
-            {renderAnswer(t.answer, known, (n) => setOpen(open === n ? null : n), open)}
+            {renderAnswer(t.answer, known, onCite, active)}
             {live && <span className="sc-caret" />}
           </div>
         ) : (
           <Steps />
         )}
+        {/* inline sources: only where the inspector is hidden */}
         {r && r.citations.length > 0 && (
-          <div className="sc-sources">
+          <div className="sc-sources sc-inline">
             <ul className="sc-src-chips" aria-label="Sources">
               {r.citations.map((c) => (
                 <li key={c.n}>
-                  <button data-on={open === c.n} aria-expanded={open === c.n} onClick={() => setOpen(open === c.n ? null : c.n)}>
+                  <button data-on={active === c.n} aria-expanded={active === c.n} onClick={() => onCite(c.n)}>
                     <b>{c.n}</b> {c.title}
                   </button>
                 </li>
               ))}
             </ul>
-            {open != null && <SourceDetail c={r.citations.find((c) => c.n === open)!} source={CORPORA[t.corpus].source} />}
+            {open && <SourceDetail c={open} source={CORPORA[t.corpus].source} />}
           </div>
         )}
-        {r && <Pipeline r={r} />}
+        {r && (
+          <details className="sc-pipe sc-inline">
+            <summary>How this answer was made</summary>
+            <Pipeline r={r} bare />
+          </details>
+        )}
       </div>
     </article>
   );
@@ -358,30 +444,81 @@ function SourceDetail({ c, source }: { c: Citation; source: string }) {
   );
 }
 
-function Pipeline({ r }: { r: AnswerResponse }) {
-  const parts = (["retrieval", "rerank", "generation"] as const).filter((k) => r.latency_ms[k] != null);
+function InspCard({ c, hot, source, onClick }: { c: Citation; hot: boolean; source: string; onClick: () => void }) {
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (hot) ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [hot]);
   return (
-    <details className="sc-pipe">
-      <summary>How this answer was made</summary>
-      <dl>
+    <li ref={ref} className="sc-icard" data-hot={hot}>
+      <button onClick={onClick} aria-expanded={hot}>
+        <b>[{c.n}]</b>
+        <span>
+          <span className="sc-icard-title">{c.title}</span>
+          <small>{[c.date, c.circular_no, c.pages.length ? `p. ${c.pages.join(", ")}` : ""].filter(Boolean).join(" · ")}</small>
+        </span>
+      </button>
+      {hot && (
+        <div className="sc-icard-body">
+          {c.section && <p className="sc-src-meta">{c.section}</p>}
+          <blockquote>{c.snippet}…</blockquote>
+          {c.url && (
+            <a href={c.url} target="_blank" rel="noopener noreferrer">
+              {source} ↗
+            </a>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function Pipeline({ r, bare }: { r: AnswerResponse; bare?: boolean }) {
+  const parts = (["retrieval", "rerank", "generation"] as const).filter((k) => r.latency_ms[k] != null);
+  const total = r.latency_ms.total || 1;
+  const body = (
+    <>
+      <ul className="sc-bars">
         {parts.map((k) => (
-          <div key={k}>
-            <dt>{k === "generation" ? "answer" : k}</dt>
-            <dd>{(r.latency_ms[k] / 1000).toFixed(2)} s</dd>
-          </div>
+          <li key={k}>
+            <div>
+              <span>{k === "generation" ? "answer" : k}</span>
+              <span>{(r.latency_ms[k] / 1000).toFixed(2)} s</span>
+            </div>
+            <i style={{ width: `${Math.max(3, (100 * r.latency_ms[k]) / total)}%` }} />
+          </li>
         ))}
+      </ul>
+      <dl className="sc-kv">
+        <div>
+          <dt>total</dt>
+          <dd>{(total / 1000).toFixed(2)} s</dd>
+        </div>
         <div>
           <dt>top score</dt>
           <dd>{r.top_score?.toFixed(3) ?? "–"}</dd>
         </div>
         <div>
-          <dt>tokens</dt>
+          <dt>tokens in / out</dt>
           <dd>
             {r.tokens_used.input ?? 0} / {r.tokens_used.output ?? 0}
           </dd>
         </div>
+        <div>
+          <dt>status</dt>
+          <dd>{r.found ? "answered" : r.tokens_used.input ? "model declined" : "gate: not found"}</dd>
+        </div>
       </dl>
-    </details>
+    </>
+  );
+  if (bare) return body;
+  return (
+    <section className="sc-pipeline">
+      <p className="sc-kicker">
+        <i /> Pipeline
+      </p>
+      {body}
+    </section>
   );
 }
 
