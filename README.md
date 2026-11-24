@@ -29,7 +29,7 @@ flowchart LR
       Q[Question] --> D & E
       D -->|top 50| F[RRF fusion k=60]
       E -->|top 50| F
-      F -->|top 30| G[Cross-encoder<br/>bge-reranker-base]
+      F -->|top 10| G[Cross-encoder<br/>bge-reranker-base]
       G -->|top 5| H{Relevance gate<br/>top score ≥ t?}
       H -->|no| N["Not found"<br/>no LLM call]
       H -->|yes| L[Gemini<br/>cite every claim]
@@ -57,7 +57,7 @@ SEBI numbers come from `backend/eval/results/2026-11-24T01-42-00.json`. The eval
 | hybrid + rerank | structure | 0.882 | 0.921 | 0.832 | 7620 | 10123 |
 | BM25 | naive | **0.939** | **0.974** | **0.845** | <1 | <1 |
 
-Latencies were measured on a laptop CPU that was running other jobs, so the reranker figure is pessimistic.
+Latencies were measured on a laptop CPU that was running other jobs, so the reranker figure is pessimistic. These evals reranked 30 candidates. The API now defaults to 10 (`RERANK_CANDIDATES`), which measured about 3x faster on CPU (9.3 s down to 3.6 s for one query) with a near-identical top 5.
 
 **Generation**: BM25 over structure chunks, answers from `gemini-3.5-flash-lite`
 
@@ -76,7 +76,7 @@ This config has no reranker, so the relevance gate never fires; every refusal is
 
 - **Hybrid retrieval.** Dense embeddings match paraphrases ("time limit" vs "within 2 working days"). BM25 matches exact regulatory tokens that embeddings blur: circular numbers, regulation names, "Regulation 19F(1)". The table above shows what each contributes.
 - **RRF instead of score blending.** BM25 scores have no upper bound, while cosine similarities sit around 0.3–0.9. RRF only looks at ranks, so it needs no normalisation and no weight tuning. k=60 is the standard constant and stops one retriever's #1 hit from dominating.
-- **bge-reranker-base.** A cross-encoder reads the query and passage together, which makes it much more accurate than a bi-encoder. It only re-scores the top 30 fused hits, so CPU latency stays bounded. Its sigmoid scores (0–1) are comparable across queries, which makes a single gate threshold meaningful.
+- **bge-reranker-base.** A cross-encoder reads the query and passage together, which makes it much more accurate than a bi-encoder. It only re-scores the top 10 fused hits (30 in the evals), so CPU latency stays bounded. Its sigmoid scores (0–1) are comparable across queries, which makes a single gate threshold meaningful.
 - **Structure-aware chunking.** Circulars are numbered (`3.`, `3.2.`, `5.2.3.`). The chunker cuts at those markers and packs paragraphs of the same section up to about 400 tokens. Tiny sections merge with their neighbours, and each chunk carries its section heading and page numbers. Chunks are capped near 400 tokens because bge-small and the reranker both truncate at 512.
 - **Relevance gate.** If the reranker's top score is below a threshold, the API returns "not found" without calling the LLM. That saves cost and removes the most common route to hallucination: an LLM given weak context. The threshold is chosen from the eval set (see `threshold_sweep` in the results JSON).
 - **Citation check.** The model's `[n]` markers are normalised (`[1, 2]` becomes `[1][2]`). Numbers that don't map to a retrieved passage are stripped and counted, and the eval reports how often that happens.

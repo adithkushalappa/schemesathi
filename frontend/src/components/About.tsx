@@ -7,7 +7,7 @@ const STEPS = [
   ["Question", "max 500 chars, rate-limited per IP"],
   ["BM25 + Dense", "bm25s keyword index and bge-small vectors in Qdrant, top-50 each"],
   ["RRF fusion", "rank-based merge, k = 60"],
-  ["Cross-encoder", "bge-reranker-base rescoring top-30 → top-5"],
+  ["Cross-encoder", "bge-reranker-base rescoring top-10 → top-5"],
   ["Relevance gate", "low top score → “not found”, no LLM call"],
   ["Gemini", "answers only from the 5 passages, cites [n]"],
   ["Citation check", "invalid [n] stripped before display"],

@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     embed_model: str = "BAAI/bge-small-en-v1.5"
     rerank_model: str = "BAAI/bge-reranker-base"
     rerank_enabled: bool = True
-    rerank_candidates: int = 30
+    rerank_candidates: int = 10  # 30 scored ~3x slower on CPU for near-identical top 5
     rrf_k: int = 60
     fusion_candidates: int = 50
     qdrant_url: str = ""  # empty = embedded Qdrant at data/qdrant (dev, no Docker)
