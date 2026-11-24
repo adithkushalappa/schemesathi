@@ -164,7 +164,7 @@ All settings come from environment variables or `.env` (see `.env.example`); no 
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` | – , `gemini-3.5-flash-lite`, `gemma-4-26b-a4b-it` | Second and third |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | – | Last fallback (comma-separated model list) |
 | `RERANK_CANDIDATES` | 10 | Passages the cross-encoder scores |
-| `RELEVANCE_THRESHOLD` | from eval sweep | Gate for "not found" |
+| `RELEVANCE_THRESHOLD` | 0.1 | Minimum rerank score before the LLM is called |
 | `QDRANT_URL`, `QDRANT_API_KEY` | embedded | Remote vector store for deployment |
 | `RATE_LIMIT_PER_DAY` | 20 | Questions per IP per day |
 
