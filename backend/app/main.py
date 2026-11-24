@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
+from app.api.extras import router as extras_router
 from app.api.limits import DailyLimiter, LRUCache, client_ip
 from app.api.schemas import AskRequest
 from app.config import settings
@@ -71,6 +72,7 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+app.include_router(extras_router)
 
 
 def _key(req: AskRequest) -> str:

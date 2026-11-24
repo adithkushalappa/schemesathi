@@ -5,7 +5,7 @@ import MosaicPromptTemplate, {
   type MosaicPlan,
 } from "./ui/mosaic-prompt-template";
 import evalData from "../data/eval.json";
-import { PENDING_KEY, type Pending } from "./Console";
+import { handOff } from "../lib/handoff";
 
 const CORPUS = { "Welfare schemes": "schemes", "SEBI rules": "sebi" } as const;
 const MODES = {
@@ -13,13 +13,6 @@ const MODES = {
   Hybrid: "hybrid",
   Dense: "dense",
 } as const;
-
-// Hand the question to /chat through sessionStorage (not the URL), so it runs exactly once.
-function handOff(p: Pending) {
-  try {
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify(p));
-  } catch {}
-}
 
 // Real Recall@5 from the latest SEBI eval run, counted up like prices.
 const recall = (config: string) =>

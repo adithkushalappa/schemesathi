@@ -5,14 +5,17 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { askStream, type AnswerResponse, type Citation, type Corpus, type Mode } from "../lib/api";
+import { askStream, sendFeedback, type AnswerResponse, type Citation, type Corpus, type Mode, type Vote } from "../lib/api";
+import { takePending } from "../lib/handoff";
+import { schemeById } from "../data/schemes";
+import { Thinking, renderAnswer } from "./answer";
+import { Mark, NavLinks, ThemeButton, useTheme } from "./Frame";
+import { ExplainView, PdfViewer } from "./Modals";
 import { PixelIcon, PixelText } from "./ui/mosaic-prompt-template";
 
-type Turn = { q: string; corpus: Corpus; mode: Mode; answer: string; res?: AnswerResponse; error?: string };
+type Turn = { q: string; corpus: Corpus; mode: Mode; answer: string; res?: AnswerResponse; error?: string; vote?: Vote };
 type Session = { id: string; title: string; at: number; turns: Turn[] };
-export type Pending = { q?: string; corpus?: Corpus; mode?: Mode };
 
-export const PENDING_KEY = "schemesathi-pending";
 const STORE = "schemesathi-sessions";
 const MAX = 500;
 
@@ -20,7 +23,7 @@ const CORPORA: Record<Corpus, { label: string; icon: string; source: string; exa
   schemes: {
     label: "Welfare schemes",
     icon: "spark",
-    source: "Open official document",
+    source: "Official source",
     examples: [
       "Who is eligible for PM-KISAN?",
       "What is the premium and cover under PMJJBY?",
@@ -31,7 +34,7 @@ const CORPORA: Record<Corpus, { label: string; icon: string; source: string; exa
   sebi: {
     label: "SEBI rules",
     icon: "bars",
-    source: "Open circular on sebi.gov.in",
+    source: "Circular on sebi.gov.in",
     examples: [
       "How long is accreditation by a Manager valid?",
       "What is the minimum contract value for equity index derivatives?",
@@ -48,27 +51,31 @@ const MODES: { id: Mode; label: string }[] = [
 const stamp = () => Date.now();
 const newSession = (): Session => ({ id: crypto.randomUUID(), title: "New question", at: stamp(), turns: [] });
 
-function read<T>(store: Storage, key: string, fallback: T): T {
+function loadSessions(): Session[] {
   try {
-    const v = store.getItem(key);
-    return v ? (JSON.parse(v) as T) : fallback;
+    const v = JSON.parse(localStorage.getItem(STORE) ?? "[]");
+    return Array.isArray(v) ? v : [];
   } catch {
-    return fallback;
+    return [];
   }
 }
 
-/** The landing page leaves its question here; take it exactly once. */
-function takePending(): Pending {
-  const p = read<Pending>(sessionStorage, PENDING_KEY, {});
-  try {
-    sessionStorage.removeItem(PENDING_KEY);
-  } catch {}
-  return p;
+/** Three follow-ups about the scheme the answer cited most. */
+function followUps(t: Turn): string[] {
+  if (!t.res?.found || t.corpus !== "schemes") return [];
+  const counts = new Map<string, number>();
+  t.res.citations.forEach((c) => c.scheme && counts.set(c.scheme, (counts.get(c.scheme) ?? 0) + 1));
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (!top) return [];
+  const name = schemeById(top)?.name ?? top;
+  return [`How do I apply for ${name}?`, `What documents are needed for ${name}?`, `Who is not eligible for ${name}?`].filter(
+    (q) => q.toLowerCase() !== t.q.toLowerCase(),
+  );
 }
 
 export default function Console() {
   const [pending] = useState(takePending);
-  const [sessions, setSessions] = useState<Session[]>(() => read<Session[]>(localStorage, STORE, []));
+  const [sessions, setSessions] = useState<Session[]>(loadSessions);
   const [activeId, setActiveId] = useState(() => (pending.q ? "" : (sessions[0]?.id ?? "")));
   const [corpus, setCorpus] = useState<Corpus>(pending.corpus ?? "schemes");
   const [mode, setMode] = useState<Mode>(pending.mode ?? "hybrid+rerank");
@@ -77,13 +84,23 @@ export default function Console() {
   const [drawer, setDrawer] = useState(false);
   const [menu, setMenu] = useState(false);
   const [focus, setFocus] = useState<{ turn: number; n: number } | null>(null);
+  const [search, setSearch] = useState("");
+  const [viewer, setViewer] = useState<{ c: Citation; corpus: Corpus } | null>(null);
+  const [explainQ, setExplainQ] = useState<{ q: string; corpus: Corpus } | null>(null);
+  const [theme, toggleTheme] = useTheme();
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const started = useRef(false);
 
   const active = sessions.find((s) => s.id === activeId);
   const turns = active?.turns ?? [];
   const last = turns[turns.length - 1];
+  const shownTurn = focus && focus.turn < turns.length ? focus.turn : turns.length - 1;
+  const shown = turns[shownTurn];
+  const needle = search.trim().toLowerCase();
+  const visible = needle ? sessions.filter((s) => s.turns.some((t) => t.q.toLowerCase().includes(needle))) : sessions;
 
   useEffect(() => {
     try {
@@ -94,6 +111,26 @@ export default function Console() {
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [turns.length, last?.answer]);
+
+  // keyboard: "/" focuses the composer, Ctrl/Cmd+K searches history, Esc closes drawer/menu
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (window.innerWidth < 900) setDrawer(true);
+        setTimeout(() => searchBox.current?.focus(), 30);
+      } else if (e.key === "/" && !typing) {
+        e.preventDefault();
+        input.current?.focus();
+      } else if (e.key === "Escape") {
+        setDrawer(false);
+        setMenu(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const patch = (sid: string, i: number, p: Partial<Turn>) =>
     setSessions((all) => all.map((s) => (s.id === sid ? { ...s, turns: s.turns.map((t, j) => (j === i ? { ...t, ...p } : t)) } : s)));
@@ -125,7 +162,17 @@ export default function Console() {
     ask(q, next.id, next.turns.length - 1, c, m);
   };
 
-  // the question handed over by the landing page
+  const vote = (i: number, v: Vote) => {
+    const t = turns[i];
+    if (!active || !t.res || t.vote) return;
+    const sid = active.id;
+    patch(sid, i, { vote: v });
+    sendFeedback({ question: t.q, answer: t.answer.slice(0, 6000), corpus: t.corpus, vote: v, chunk_ids: t.res.citations.map((c) => c.chunk_id) }).catch(() =>
+      patch(sid, i, { vote: undefined }),
+    );
+  };
+
+  // the question handed over by another page
   useEffect(() => {
     if (started.current || !pending.q) return;
     started.current = true;
@@ -133,16 +180,14 @@ export default function Console() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const ready = draft.trim().length >= 3 && !busy;
-  // what the inspector shows: the clicked citation's turn, else the latest
-  const shownTurn = focus && focus.turn < turns.length ? focus.turn : turns.length - 1;
-  const shown = turns[shownTurn];
-
   function newChat() {
     setActiveId("");
     setFocus(null);
     setDrawer(false);
+    input.current?.focus();
   }
+
+  const ready = draft.trim().length >= 3 && !busy;
 
   const history = (
     <>
@@ -154,9 +199,14 @@ export default function Console() {
           + New
         </button>
       </div>
+      <label className="sc-search">
+        <span className="sc-sr">Search history</span>
+        <input ref={searchBox} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search history" />
+        <kbd>Ctrl K</kbd>
+      </label>
       <ul className="sc-hist">
-        {sessions.length === 0 && <li className="sc-muted">Your questions appear here.</li>}
-        {sessions.map((s) => (
+        {visible.length === 0 && <li className="sc-muted">{sessions.length ? "No matches." : "Your questions appear here."}</li>}
+        {visible.map((s) => (
           <li key={s.id}>
             <button
               data-on={s.id === activeId}
@@ -188,28 +238,29 @@ export default function Console() {
   );
 
   return (
-    <div className="sc-root">
+    <div className="sc-root" data-theme={theme}>
       <div className="sc-sky" aria-hidden="true" />
 
-      {/* left: history */}
       <aside className="sc-side" aria-label="History">
         <Link href="/" className="sc-brand sc-side-brand" aria-label="SchemeSathi home">
           <Mark /> <span>SchemeSathi</span>
         </Link>
         {history}
-        <p className="sc-side-foot">Answers from official documents only. Not legal or financial advice.</p>
+        <p className="sc-side-foot">
+          <kbd>/</kbd> type · <kbd>Ctrl K</kbd> search · <kbd>Esc</kbd> close
+          <br />
+          Answers from official documents only. Not legal or financial advice.
+        </p>
       </aside>
 
-      {/* centre: transcript + composer */}
       <div className="sc-center">
         <header className="sc-head">
           <Link href="/" className="sc-brand sc-head-brand" aria-label="SchemeSathi home">
             <Mark /> <span>SchemeSathi</span>
           </Link>
-          <span className="sc-crumb">
-            {CORPORA[corpus].label} <b>/</b> {MODES.find((m) => m.id === mode)?.label}
-          </span>
+          <NavLinks />
           <div className="sc-head-actions">
+            <ThemeButton theme={theme} toggle={toggleTheme} />
             <button className="sc-ghost sc-drawer-btn" onClick={() => setDrawer(true)} aria-expanded={drawer}>
               History{sessions.length ? <em>{sessions.length}</em> : null}
             </button>
@@ -235,6 +286,9 @@ export default function Console() {
                     </li>
                   ))}
                 </ul>
+                <p className="sc-empty-links">
+                  Not sure what applies to you? <Link href="/eligibility">Check eligibility</Link> · <Link href="/schemes">Browse schemes</Link>
+                </p>
               </section>
             ) : (
               turns.map((t, i) => (
@@ -242,8 +296,14 @@ export default function Console() {
                   key={i}
                   t={t}
                   live={busy && i === turns.length - 1}
+                  last={i === turns.length - 1}
+                  busy={busy}
                   active={focus?.turn === i ? focus.n : null}
                   onCite={(n) => setFocus(focus?.turn === i && focus.n === n ? null : { turn: i, n })}
+                  onView={(c) => setViewer({ c, corpus: t.corpus })}
+                  onVote={(v) => vote(i, v)}
+                  onExplain={() => setExplainQ({ q: t.q, corpus: t.corpus })}
+                  onFollow={(q) => send(q, active, t.corpus, t.mode)}
                 />
               ))
             )}
@@ -263,6 +323,7 @@ export default function Console() {
               Ask about a government scheme
             </label>
             <textarea
+              ref={input}
               id="sc-q"
               className="sc-input"
               value={draft}
@@ -323,7 +384,6 @@ export default function Console() {
         </div>
       </div>
 
-      {/* right: sources + pipeline for the shown turn */}
       <aside className="sc-insp" aria-label="Sources and pipeline">
         <div className="sc-side-head">
           <span className="sc-kicker">
@@ -335,7 +395,7 @@ export default function Console() {
           {!shown ? (
             <p className="sc-muted">Ask a question. The passages behind the answer show up here.</p>
           ) : !shown.res ? (
-            <p className="sc-muted">{busy ? "Searching the documents…" : "No sources for this answer."}</p>
+            busy ? <Thinking label="Searching the documents…" /> : <p className="sc-muted">No sources for this answer.</p>
           ) : (
             <>
               {shownTurn !== turns.length - 1 && <p className="sc-insp-note">Showing: {shown.q}</p>}
@@ -347,34 +407,51 @@ export default function Console() {
                     hot={focus?.turn === shownTurn && focus.n === c.n}
                     source={CORPORA[shown.corpus].source}
                     onClick={() => setFocus({ turn: shownTurn, n: c.n })}
+                    onView={() => setViewer({ c, corpus: shown.corpus })}
                   />
                 ))}
                 {shown.res.citations.length === 0 && <li className="sc-muted">No passages were cited.</li>}
               </ol>
-              <Pipeline r={shown.res} />
+              <Pipeline r={shown.res} onExplain={() => setExplainQ({ q: shown.q, corpus: shown.corpus })} />
             </>
           )}
         </div>
       </aside>
 
-      {/* history drawer (narrow screens) */}
       {drawer && <div className="sc-scrim" onClick={() => setDrawer(false)} />}
       <aside className="sc-drawer" data-open={drawer} aria-label="History" aria-hidden={!drawer}>
         <div className="sc-drawer-head">
+          <NavLinks />
           <button className="sc-x" onClick={() => setDrawer(false)} aria-label="Close history">
             ✕
           </button>
         </div>
         {history}
       </aside>
+
+      {viewer && <PdfViewer c={viewer.c} corpus={viewer.corpus} onClose={() => setViewer(null)} />}
+      {explainQ && <ExplainView question={explainQ.q} corpus={explainQ.corpus} onClose={() => setExplainQ(null)} />}
     </div>
   );
 }
 
-function TurnView({ t, live, active, onCite }: { t: Turn; live: boolean; active: number | null; onCite: (n: number) => void }) {
+function TurnView(props: {
+  t: Turn;
+  live: boolean;
+  last: boolean;
+  busy: boolean;
+  active: number | null;
+  onCite: (n: number) => void;
+  onView: (c: Citation) => void;
+  onVote: (v: Vote) => void;
+  onExplain: () => void;
+  onFollow: (q: string) => void;
+}) {
+  const { t, live, active, onCite } = props;
   const r = t.res;
   const known = new Set(r?.citations.map((c) => c.n) ?? []);
   const open = r?.citations.find((c) => c.n === active);
+  const next = props.last && !props.busy ? followUps(t) : [];
   return (
     <article className="sc-turn">
       <p className="sc-q">{t.q}</p>
@@ -399,9 +476,9 @@ function TurnView({ t, live, active, onCite }: { t: Turn; live: boolean; active:
             {live && <span className="sc-caret" />}
           </div>
         ) : (
-          <Steps />
+          <Thinking label="Searching the documents, reranking, writing a cited answer…" />
         )}
-        {/* inline sources: only where the inspector is hidden */}
+
         {r && r.citations.length > 0 && (
           <div className="sc-sources sc-inline">
             <ul className="sc-src-chips" aria-label="Sources">
@@ -413,21 +490,51 @@ function TurnView({ t, live, active, onCite }: { t: Turn; live: boolean; active:
                 </li>
               ))}
             </ul>
-            {open && <SourceDetail c={open} source={CORPORA[t.corpus].source} />}
+            {open && <SourceDetail c={open} source={CORPORA[t.corpus].source} onView={() => props.onView(open)} />}
           </div>
         )}
+
         {r && (
-          <details className="sc-pipe sc-inline">
-            <summary>How this answer was made</summary>
-            <Pipeline r={r} bare />
-          </details>
+          <div className="sc-card-foot">
+            <div className="sc-vote" role="group" aria-label="Was this helpful?">
+              {t.vote ? (
+                <span className="sc-muted">Thanks for the feedback.</span>
+              ) : (
+                <>
+                  <span className="sc-muted">Helpful?</span>
+                  <button onClick={() => props.onVote("up")} aria-label="Helpful">
+                    👍
+                  </button>
+                  <button onClick={() => props.onVote("down")} aria-label="Not helpful">
+                    👎
+                  </button>
+                </>
+              )}
+            </div>
+            <button className="sc-link" onClick={props.onExplain}>
+              How were passages ranked?
+            </button>
+            <details className="sc-pipe sc-inline">
+              <summary>Timings</summary>
+              <Pipeline r={r} bare />
+            </details>
+          </div>
         )}
       </div>
+      {next.length > 0 && (
+        <ul className="sc-sugg sc-follow" aria-label="Follow-up questions">
+          {next.map((q) => (
+            <li key={q}>
+              <button onClick={() => props.onFollow(q)}>{q}</button>
+            </li>
+          ))}
+        </ul>
+      )}
     </article>
   );
 }
 
-function SourceDetail({ c, source }: { c: Citation; source: string }) {
+function SourceDetail({ c, source, onView }: { c: Citation; source: string; onView: () => void }) {
   return (
     <div className="sc-src">
       <p className="sc-src-title">
@@ -435,16 +542,23 @@ function SourceDetail({ c, source }: { c: Citation; source: string }) {
       </p>
       <p className="sc-src-meta">{[c.date, c.circular_no, c.section, c.pages.length ? `p. ${c.pages.join(", ")}` : ""].filter(Boolean).join(" · ")}</p>
       <blockquote>{c.snippet}…</blockquote>
-      {c.url && (
-        <a href={c.url} target="_blank" rel="noopener noreferrer">
-          {source} ↗
-        </a>
-      )}
+      <p className="sc-viewer-links">
+        {c.doc_id && (
+          <button className="sc-link" onClick={onView}>
+            View page {c.pages[0] ?? ""}
+          </button>
+        )}
+        {c.url && (
+          <a href={c.url} target="_blank" rel="noopener noreferrer">
+            {source} ↗
+          </a>
+        )}
+      </p>
     </div>
   );
 }
 
-function InspCard({ c, hot, source, onClick }: { c: Citation; hot: boolean; source: string; onClick: () => void }) {
+function InspCard({ c, hot, source, onClick, onView }: { c: Citation; hot: boolean; source: string; onClick: () => void; onView: () => void }) {
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (hot) ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -462,18 +576,25 @@ function InspCard({ c, hot, source, onClick }: { c: Citation; hot: boolean; sour
         <div className="sc-icard-body">
           {c.section && <p className="sc-src-meta">{c.section}</p>}
           <blockquote>{c.snippet}…</blockquote>
-          {c.url && (
-            <a href={c.url} target="_blank" rel="noopener noreferrer">
-              {source} ↗
-            </a>
-          )}
+          <p className="sc-viewer-links">
+            {c.doc_id && (
+              <button className="sc-link" onClick={onView}>
+                View page {c.pages[0] ?? ""}
+              </button>
+            )}
+            {c.url && (
+              <a href={c.url} target="_blank" rel="noopener noreferrer">
+                {source} ↗
+              </a>
+            )}
+          </p>
         </div>
       )}
     </li>
   );
 }
 
-function Pipeline({ r, bare }: { r: AnswerResponse; bare?: boolean }) {
+function Pipeline({ r, bare, onExplain }: { r: AnswerResponse; bare?: boolean; onExplain?: () => void }) {
   const parts = (["retrieval", "rerank", "generation"] as const).filter((k) => r.latency_ms[k] != null);
   const total = r.latency_ms.total || 1;
   const body = (
@@ -518,52 +639,11 @@ function Pipeline({ r, bare }: { r: AnswerResponse; bare?: boolean }) {
         <i /> Pipeline
       </p>
       {body}
+      {onExplain && (
+        <button className="sc-mini sc-explain-btn" onClick={onExplain}>
+          See how passages were ranked
+        </button>
+      )}
     </section>
   );
 }
-
-function Steps() {
-  return (
-    <ol className="sc-steps">
-      {["Searching the documents", "Reranking the best passages", "Writing a cited answer"].map((s, i) => (
-        <li key={s} style={{ animationDelay: `${i * 0.8}s` }}>
-          <span /> {s}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** Paragraphs, "- " / "1." lists, **bold** headings, [n] citation chips. Everything else is text. */
-function renderAnswer(text: string, known: Set<number>, onCite: (n: number) => void, open: number | null) {
-  const inline = (line: string, key: string) =>
-    line.split(/(\[\d+\]|\*\*[^*\n]+\*\*)/g).map((part, i) => {
-      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return <strong key={key + i}>{part.slice(2, -2)}</strong>;
-      const m = part.match(/^\[(\d+)\]$/);
-      if (m && known.has(+m[1]))
-        return (
-          <button key={key + i} className="sc-cite" data-on={open === +m[1]} onClick={() => onCite(+m[1])} aria-label={`Show source ${m[1]}`}>
-            {m[1]}
-          </button>
-        );
-      return part;
-    });
-  return text.split(/\n+/).map((line, i) => {
-    const li = line.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);
-    if (li)
-      return (
-        <p key={i} className="sc-li">
-          {inline(li[1], `${i}-`)}
-        </p>
-      );
-    if (/^\*\*[^*]+\*\*:?$/.test(line.trim())) return <h3 key={i}>{line.trim().replace(/\*\*/g, "").replace(/:$/, "")}</h3>;
-    return <p key={i}>{inline(line, `${i}-`)}</p>;
-  });
-}
-
-const Mark = () => (
-  <svg viewBox="0 0 34 34" className="sc-mark" aria-hidden="true">
-    <rect width="34" height="34" rx="9" fill="#f4f4f5" />
-    <path d="M26 7H13a4 4 0 0 0-4 4v4a4 4 0 0 0 4 4h7v2H9v6h13a4 4 0 0 0 4-4v-4a4 4 0 0 0-4-4h-7v-2h11Z" fill="#0b0b0d" />
-  </svg>
-);

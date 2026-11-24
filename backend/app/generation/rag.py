@@ -177,4 +177,6 @@ def _citation(n: int, c: dict) -> Citation:
         pages=c["pages"],
         url=c["source_url"],
         snippet=c["text"][:400],
+        doc_id=c.get("doc_id", ""),
+        scheme=c.get("department", ""),
     )

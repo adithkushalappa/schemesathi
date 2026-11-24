@@ -107,3 +107,15 @@ def test_ask_corpus_is_validated_and_keys_the_cache(client):
             == 200
         )
     assert client.llm.calls == 2  # same question, different corpus: not a cache hit
+
+
+def test_feedback_roundtrip_and_doc_ids_are_validated(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    body = {"question": "q?", "answer": "a [1]", "corpus": "schemes", "vote": "down"}
+    assert client.post("/feedback", json=body).status_code == 200
+    assert client.post("/feedback", json={**body, "vote": "meh"}).status_code == 422
+    s = client.get("/feedback/summary").json()
+    assert s["total"] == 1 and s["down"] == 1 and s["recent"][0]["question"] == "q?"
+    assert client.get("/docs/schemes/..%2Fsecret.pdf").status_code == 404
+    assert client.get("/docs/schemes/nope.pdf").status_code == 404
+    assert client.get("/docs/crypto/x.pdf").status_code == 422

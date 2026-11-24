@@ -13,6 +13,8 @@ export interface Citation {
   pages: number[];
   url: string;
   snippet: string;
+  doc_id: string;
+  scheme: string;
 }
 
 export interface AnswerResponse {
@@ -74,3 +76,68 @@ export async function askStream(
   }
   throw new Error("Stream ended without a final answer");
 }
+
+/** The source PDF, served by the API from the ingested copy (opens at the cited page). */
+export const docUrl = (corpus: Corpus, docId: string, page?: number) =>
+  `${API_URL}/docs/${corpus}/${encodeURIComponent(docId)}.pdf${page ? `#page=${page}` : ""}`;
+
+async function json<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    const d = await res.json().catch(() => null);
+    throw new Error(typeof d?.detail === "string" ? d.detail : `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export type Vote = "up" | "down";
+
+export const sendFeedback = (body: {
+  question: string;
+  answer: string;
+  corpus: Corpus;
+  vote: Vote;
+  chunk_ids: string[];
+  comment?: string;
+}) =>
+  fetch(`${API_URL}/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then((r) => json<{ ok: boolean }>(r));
+
+export interface FeedbackSummary {
+  total: number;
+  up: number;
+  down: number;
+  recent: { ts: string; question: string; vote: Vote; corpus: Corpus; comment: string }[];
+}
+export const getFeedback = () => fetch(`${API_URL}/feedback/summary`).then((r) => json<FeedbackSummary>(r));
+
+export interface ExplainRow {
+  rank: number;
+  chunk_id: string;
+  title: string;
+  scheme: string;
+  snippet: string;
+  rerank: number;
+  rrf_rank: number | null;
+  rrf: number | null;
+  dense_rank: number | null;
+  dense: number | null;
+  bm25_rank: number | null;
+  bm25: number | null;
+}
+export interface Explain {
+  question: string;
+  corpus: Corpus;
+  candidates: Record<string, number>;
+  threshold: number;
+  ms: number;
+  rows: ExplainRow[];
+}
+export const explain = (question: string, corpus: Corpus) =>
+  fetch(`${API_URL}/explain`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, corpus }),
+  }).then((r) => json<Explain>(r));

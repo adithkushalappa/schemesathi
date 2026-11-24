@@ -13,6 +13,8 @@ class Citation(BaseModel):
     pages: list[int]
     url: str
     snippet: str
+    doc_id: str = ""
+    scheme: str = ""  # the scheme (schemes corpus) or SEBI department
 
 
 class AnswerResponse(BaseModel):
