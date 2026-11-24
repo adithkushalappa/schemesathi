@@ -10,6 +10,8 @@ import re
 from dataclasses import dataclass, field
 
 CITE_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+# gpt-oss models cite as 【1】 or 【5†L3-L8】; rewrite those to [1] / [5] first
+ALT_CITE_RE = re.compile(r"【\s*(\d+(?:\s*,\s*\d+)*)[^】]*】")
 
 
 @dataclass
@@ -35,6 +37,7 @@ def check_citations(answer: str, n_sources: int) -> CitationCheck:
                 invalid.append(n)
         return "".join(f"[{n}]" for n in keep)
 
+    answer = ALT_CITE_RE.sub(lambda m: "[" + m.group(1) + "]", answer)
     cleaned = CITE_RE.sub(fix, answer)
     cleaned = re.sub(r"[ \t]+([.,;:])", r"\1", cleaned)  # tidy " ." left by removed cites
     return CitationCheck(cleaned, used, invalid)

@@ -116,3 +116,8 @@ def test_fallback_llm_switches_on_error_and_not_mid_stream():
         raise AssertionError("should re-raise after first token")
     except RuntimeError:
         pass
+
+
+def test_fullwidth_citations_are_normalised():
+    c = check_citations("Cover is Rs 5 lakh【1】 and more【5†5.1】.", n_sources=5)
+    assert c.answer == "Cover is Rs 5 lakh[1] and more[5]." and c.used == [1, 5]
