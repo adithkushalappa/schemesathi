@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { askStream, sendFeedback, type AnswerResponse, type Citation, type Corpus, type Mode, type Vote } from "../lib/api";
-import { takePending } from "../lib/handoff";
+import { clearPending, peekPending } from "../lib/handoff";
 import { schemeById } from "../data/schemes";
 import { Thinking, renderAnswer } from "./answer";
 import { Mark, NavLinks, ThemeButton, useTheme } from "./Frame";
@@ -74,7 +74,7 @@ function followUps(t: Turn): string[] {
 }
 
 export default function Console() {
-  const [pending] = useState(takePending);
+  const [pending] = useState(peekPending);
   const [sessions, setSessions] = useState<Session[]>(loadSessions);
   const [activeId, setActiveId] = useState(() => (pending.q ? "" : (sessions[0]?.id ?? "")));
   const [corpus, setCorpus] = useState<Corpus>(pending.corpus ?? "schemes");
@@ -174,6 +174,7 @@ export default function Console() {
 
   // the question handed over by another page
   useEffect(() => {
+    clearPending();
     if (started.current || !pending.q) return;
     started.current = true;
     queueMicrotask(() => send(pending.q!, newSession(), corpus, mode));

@@ -11,12 +11,20 @@ export function handOff(p: Pending) {
   } catch {}
 }
 
-export function takePending(): Pending {
+/** Read without removing: React may run state initializers twice (StrictMode), and a
+ *  read-and-delete there loses the question on the second run. */
+export function peekPending(): Pending {
   try {
     const v = sessionStorage.getItem(PENDING_KEY);
-    sessionStorage.removeItem(PENDING_KEY);
     return v ? (JSON.parse(v) as Pending) : {};
   } catch {
     return {};
   }
+}
+
+/** Call once the question has been sent. */
+export function clearPending() {
+  try {
+    sessionStorage.removeItem(PENDING_KEY);
+  } catch {}
 }
